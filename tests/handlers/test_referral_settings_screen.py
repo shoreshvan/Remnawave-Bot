@@ -96,6 +96,18 @@ class TestVisibility:
         actions = [b.callback_data for row in markup.inline_keyboard for b in row]
         assert 'referral_reward_settings' not in actions
 
+    @pytest.mark.asyncio
+    async def test_missing_user_language_uses_persian(self, allowed, monkeypatch):
+        monkeypatch.setattr(settings, 'REFERRAL_ALLOW_DAYS_TARGET_CHOICE', False)
+        captured = AsyncMock(return_value=('پاداش نقدی', 'روز اشتراک'))
+        monkeypatch.setattr('app.services.referral_reward_service.describe_reward_choice_sides', captured)
+        callback = _callback()
+        user = _user()
+        user.language = None
+        await _raw(screen.show_reward_settings)(callback, db_user=user, db=None)
+        assert captured.await_args.kwargs['language'] == 'fa'
+        assert 'تنظیمات' in callback.message.edit_text.await_args.args[0]
+
     @pytest.mark.parametrize(('kind', 'target'), [(True, False), (False, True), (True, True)])
     def test_button_appears_when_anything_is_allowed(self, monkeypatch, kind, target):
         from app.keyboards.inline import get_referral_keyboard

@@ -146,3 +146,15 @@ async def test_empty_subscription_list_defaults_to_persian(monkeypatch):
     assert message.args[0] == get_texts('fa').t('SUBSCRIPTION_UI_LIST_EMPTY')
     buttons = [button.text for row in message.kwargs['reply_markup'].inline_keyboard for button in row]
     assert get_texts('fa').t('SUBSCRIPTION_UI_BUY') in buttons
+
+
+def test_persian_guide_never_uses_another_language():
+    blocks = [
+        {'title': {'fa': 'نصب', 'en': 'Install'}, 'description': {'en': 'Open app'}},
+        {'title': {'en': 'Connect'}, 'description': {'fa': 'لینک را وارد کنید'}},
+    ]
+    result = common.render_guide_blocks(blocks, None)
+    assert 'نصب' in result and 'لینک را وارد کنید' in result
+    assert 'Install' not in result and 'Open app' not in result and 'Connect' not in result
+    assert 'بخشی از راهنمای فارسی هنوز تنظیم نشده است' in result
+    assert common.get_localized_value({'en': 'Settings'}, 'fa') == ''

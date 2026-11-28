@@ -19,6 +19,7 @@ from app.keyboards.admin import (
 )
 from app.localization.texts import get_texts
 from app.services.contest_rotation_service import contest_rotation_service
+from app.services.contests.display import contest_display_name, contest_prize_display
 from app.states import AdminStates
 from app.utils.decorators import admin_required, error_handler
 
@@ -47,7 +48,7 @@ async def show_daily_contests(
     db_user,
     db: AsyncSession,
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     templates = await list_templates(db, enabled_only=False)
 
     lines = [texts.t('ADMIN_DAILY_CONTESTS_TITLE', '📆 Ежедневные конкурсы')]
@@ -56,12 +57,13 @@ async def show_daily_contests(
     else:
         for tpl in templates:
             status = '🟢' if tpl.is_enabled else '⚪️'
-            prize_info = f'{tpl.prize_value} ({tpl.prize_type})' if tpl.prize_type else tpl.prize_value
+            prize_type, prize_value = contest_prize_display(tpl.prize_type, tpl.prize_value, texts.language)
+            prize_info = f'{prize_value} ({prize_type})'
             lines.append(
                 texts.t(
                     'ADMIN_DAILY_CONTEST_UI_017',
                     '{value1} <b>{value2}</b> (slug: {value3}) — приз {value4}, макс {value5}',
-                ).format(value1=status, value2=tpl.name, value3=tpl.slug, value4=prize_info, value5=tpl.max_winners)
+                ).format(value1=status, value2=contest_display_name(tpl, texts.language), value3=tpl.slug, value4=prize_info, value5=tpl.max_winners)
             )
 
     keyboard_rows = []
@@ -94,7 +96,7 @@ async def show_daily_contests(
         keyboard_rows.append(
             [
                 types.InlineKeyboardButton(
-                    text=f'⚙️ {tpl.name}',
+                    text=f'⚙️ {contest_display_name(tpl, texts.language)}',
                     callback_data=f'admin_daily_contest_{tpl.id}',
                 )
             ]
@@ -115,7 +117,7 @@ async def show_daily_contest(
     db_user,
     db: AsyncSession,
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     try:
         template_id = int(callback.data.split('_')[-1])
     except Exception:
@@ -127,11 +129,12 @@ async def show_daily_contest(
         await callback.answer(texts.t('ADMIN_CONTEST_NOT_FOUND', 'Конкурс не найден.'), show_alert=True)
         return
 
+    prize_type, prize_value = contest_prize_display(tpl.prize_type, tpl.prize_value, texts.language)
     lines = [
-        f'🏷 <b>{tpl.name}</b> (slug: {tpl.slug})',
+        f'🏷 <b>{contest_display_name(tpl, texts.language)}</b> (slug: {tpl.slug})',
         f'{texts.t("ADMIN_CONTEST_STATUS_ACTIVE", "🟢 Активен") if tpl.is_enabled else texts.t("ADMIN_CONTEST_STATUS_INACTIVE", "⚪️ Выключен")}',
         texts.t('ADMIN_DAILY_CONTEST_UI_008', 'Тип приза: {value1} | Значение: {value2}').format(
-            value1=tpl.prize_type or 'days', value2=tpl.prize_value or '1'
+            value1=prize_type, value2=prize_value
         ),
         texts.t('ADMIN_DAILY_CONTEST_UI_009', 'Макс победителей: {value1}').format(value1=tpl.max_winners),
         texts.t('ADMIN_DAILY_CONTEST_UI_010', 'Попыток/польз: {value1}').format(value1=tpl.attempts_per_user),
@@ -141,7 +144,7 @@ async def show_daily_contest(
     ]
     await callback.message.edit_text(
         '\n'.join(lines),
-        reply_markup=get_daily_contest_manage_keyboard(tpl.id, tpl.is_enabled, db_user.language),
+        reply_markup=get_daily_contest_manage_keyboard(tpl.id, tpl.is_enabled, db_user.language or 'fa'),
     )
     await callback.answer()
 
@@ -153,7 +156,7 @@ async def toggle_daily_contest(
     db_user,
     db: AsyncSession,
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     template_id = int(callback.data.split('_')[-1])
     tpl = await _get_template(db, template_id)
     if not tpl:
@@ -172,7 +175,7 @@ async def start_round_now(
     db_user,
     db: AsyncSession,
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     template_id = int(callback.data.split('_')[-1])
     tpl = await _get_template(db, template_id)
     if not tpl:
@@ -210,7 +213,7 @@ async def manual_start_round(
     db_user,
     db: AsyncSession,
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     template_id = int(callback.data.split('_')[-1])
     tpl = await _get_template(db, template_id)
     if not tpl:
@@ -256,7 +259,7 @@ async def prompt_edit_field(
     db: AsyncSession,
     state: FSMContext,
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     parts = callback.data.split('_')
     template_id = int(parts[3])
     field = '_'.join(parts[4:])  # поле может содержать подчеркивания
@@ -296,7 +299,7 @@ async def process_edit_field(
     db_user,
     db: AsyncSession,
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     data = await state.get_data()
     template_id = data.get('template_id')
     field = data.get('field')
@@ -348,7 +351,7 @@ async def edit_payload(
     db: AsyncSession,
     state: FSMContext,
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     template_id = int(callback.data.split('_')[-1])
     tpl = await _get_template(db, template_id)
     if not tpl:
@@ -384,7 +387,7 @@ async def process_payload(
     db_user,
     db: AsyncSession,
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     data = await state.get_data()
     template_id = data.get('template_id')
     if not template_id:
@@ -429,7 +432,7 @@ async def start_all_contests(
     db_user,
     db: AsyncSession,
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     templates = await list_templates(db, enabled_only=True)
     if not templates:
         await callback.answer(texts.t('ADMIN_CONTESTS_EMPTY', 'Нет активных конкурсов.'), show_alert=True)
@@ -472,7 +475,7 @@ async def close_all_rounds(
     db_user,
     db: AsyncSession,
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     from app.database.crud.contest import get_active_rounds
 
     active_rounds = await get_active_rounds(db)
@@ -498,7 +501,7 @@ async def reset_all_attempts(
     db_user,
     db: AsyncSession,
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     from app.database.crud.contest import get_active_rounds
 
     active_rounds = await get_active_rounds(db)
@@ -525,7 +528,7 @@ async def reset_attempts(
     db_user,
     db: AsyncSession,
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     template_id = int(callback.data.split('_')[-1])
     tpl = await _get_template(db, template_id)
     if not tpl:
@@ -554,7 +557,7 @@ async def close_round(
     db_user,
     db: AsyncSession,
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     template_id = int(callback.data.split('_')[-1])
     tpl = await _get_template(db, template_id)
     if not tpl:

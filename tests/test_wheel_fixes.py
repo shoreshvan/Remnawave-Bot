@@ -126,3 +126,19 @@ async def test_stars_wheel_spin_idempotent_on_redelivery() -> None:
     assert result is True  # treated as already-processed
     create_spin.assert_not_awaited()  # no second prize
     config_loader.assert_not_awaited()  # short-circuited before any work
+
+@pytest.mark.parametrize(('value', 'expected'), [(200000, '2,000'), (200050, '2,000.5')])
+def test_wheel_balance_prize_is_persian_and_preserves_fraction(value, expected):
+    from app.database.models import WheelPrizeType
+
+    prize = SimpleNamespace(prize_type=WheelPrizeType.BALANCE_BONUS.value, prize_value=value)
+    result = FortuneWheelService()._get_prize_message(prize, None, 'fa')
+    assert expected in result
+    assert 'تومان' in result and '₽' not in result
+
+
+def test_wheel_persian_errors_hide_raw_failure():
+    service = FortuneWheelService()
+    assert 'اشتراک' in service._get_payment_error_message(ValueError('Нет активной подписки'), 'fa')
+    assert 'secret' not in service._get_payment_error_message(ValueError('secret'), 'fa')
+    assert 'گردونه' in service._get_error_message('wheel_disabled', 'fa')

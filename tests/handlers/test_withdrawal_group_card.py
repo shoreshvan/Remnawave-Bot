@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -42,18 +43,14 @@ def _user() -> MagicMock:
     return user
 
 
-def _callback(chat_type: str) -> MagicMock:
-    # @admin_required узнаёт нажатие по isinstance(CallbackQuery); spec тут не годится —
-    # поля pydantic-модели не атрибуты класса, поэтому подменяем __class__.
-    callback = MagicMock()
-    callback.__class__ = types.CallbackQuery
-    callback.data = 'admin_withdrawal_approve_5'
-    callback.from_user.id = 1
-    callback.from_user.username = 'admin'
-    callback.answer = AsyncMock()
-    callback.bot.send_message = AsyncMock()
-    callback.message.chat.type = chat_type
-    callback.message.edit_text = AsyncMock()
+def _callback(chat_type: str) -> types.CallbackQuery:
+    message = SimpleNamespace(chat=SimpleNamespace(type=chat_type), edit_text=AsyncMock())
+    callback = types.CallbackQuery.model_construct(
+        id='1', data='admin_withdrawal_approve_5',
+        from_user=SimpleNamespace(id=1, username='admin'), message=message,
+    )
+    callback.as_(SimpleNamespace(send_message=AsyncMock()))
+    object.__setattr__(callback, 'answer', AsyncMock())
     return callback
 
 
@@ -73,7 +70,7 @@ def approved(monkeypatch):
     monkeypatch.setattr(admin_referrals.referral_withdrawal_service, 'approve_request', approve)
 
     def render_analysis(analysis, *, language):
-        assert language == 'ru'
+        assert language in {'ru', 'fa'}
         return ''
 
     monkeypatch.setattr(admin_referrals.referral_withdrawal_service, 'format_analysis_for_admin', render_analysis)
@@ -104,3 +101,45 @@ async def test_approve_in_private_keeps_profile_and_navigation(approved):
     assert 'admin_withdrawal_complete_5' in callbacks
     assert 'admin_user_manage_42' in callbacks
     assert 'admin_withdrawal_requests' in callbacks
+
+
+@pytest.mark.asyncio
+async def test_persian_card_shows_exact_toman(approved):
+    callback = _callback(ChatType.PRIVATE)
+    admin = _user()
+    admin.language = 'fa'
+    request = approved.execute.return_value.scalar_one_or_none()
+    request.amount_kopeks = 200050
+    await admin_referrals.view_withdrawal_request(callback, admin, approved)
+    text = callback.message.edit_text.await_args.args[0]
+    assert '2' in text and '.5' in text and 'تومان' in text
+    assert '₽' not in text
+
+
+@pytest.mark.asyncio
+async def test_persian_pending_list_and_button_use_toman(approved, monkeypatch):
+    callback = _callback(ChatType.PRIVATE)
+    admin = _user()
+    admin.language = 'fa'
+    request = approved.execute.return_value.scalar_one_or_none()
+    request.amount_kopeks = 200050
+    request.risk_score = 0
+    monkeypatch.setattr(admin_referrals.referral_withdrawal_service, 'get_pending_requests', AsyncMock(return_value=[request]))
+    await admin_referrals.show_pending_withdrawal_requests(callback, admin, approved)
+    result = callback.message.edit_text.await_args
+    assert '.5' in result.args[0] and 'تومان' in result.args[0]
+    button = result.kwargs['reply_markup'].inline_keyboard[0][0]
+    assert '.5' in button.text and 'تومان' in button.text and '₽' not in button.text
+
+
+@pytest.mark.asyncio
+async def test_approval_notification_uses_persian_when_user_language_missing(approved, monkeypatch):
+    callback = _callback(ChatType.PRIVATE)
+    recipient = _user()
+    recipient.language = None
+    monkeypatch.setattr(admin_referrals, 'get_user_by_id', AsyncMock(return_value=recipient))
+    request = approved.execute.return_value.scalar_one_or_none()
+    request.amount_kopeks = 200050
+    await admin_referrals.approve_withdrawal_request(callback, _user(), approved)
+    message = callback.bot.send_message.await_args.args[1]
+    assert 'تأیید شد' in message and '.5' in message and 'تومان' in message

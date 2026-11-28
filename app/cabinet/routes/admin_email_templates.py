@@ -66,7 +66,7 @@ LAYOUT_TEMPLATE_META: dict[str, Any] = {
         '没有自己外框的语言使用俄语外框；未保存任何外框时使用内置外框。',
         'ua': 'Каркас усіх листів: шапка, стилі, підвал. Тіло листа стає у {content}. '
         'Якщо для мови немає своєї обгортки, береться російська; без збереженої — вбудована.',
-        'fa': 'ساختار همه ایمیل\u200cها: سربرگ، سبک\u200cها و پاورقی. محتوای ایمیل در {content} قرار می\u200cگیرد. زبان\u200cهای بدون قالب اختصاصی از قالب روسی استفاده می\u200cکنند؛ اگر هیچ قالبی ذخیره نشده باشد، قالب داخلی به کار می\u200cرود.',
+        'fa': 'ساختار همه ایمیل‌ها: سربرگ، سبک‌ها و پاورقی. محتوای ایمیل در {content} قرار می‌گیرد. برای ایمیل فارسی، در نبود قالب فارسی ذخیره‌شده، قالب داخلی فارسی به کار می‌رود.',
     },
     'context_vars': LAYOUT_CONTEXT_VARS,
 }
@@ -1080,7 +1080,7 @@ def _validate_template_type(notification_type: str) -> dict[str, Any]:
     if type_meta is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f'Unknown template type: {notification_type}',
+            detail=get_texts('fa').t('ADMIN_EMAIL_TEMPLATE_UNKNOWN_TYPE', '').format(type=notification_type),
         )
     return type_meta
 
@@ -1153,7 +1153,7 @@ class EmailTemplateEnabledRequest(BaseModel):
 class EmailTemplatePreviewRequest(BaseModel):
     """Request to preview an email template."""
 
-    language: str = Field(default='ru')
+    language: str = Field(default='fa')
     subject: str = Field(default='')
     body_html: str = Field(default='')
 
@@ -1165,7 +1165,7 @@ class EmailTemplateSendTestRequest(BaseModel):
     content is sent; otherwise the saved override or the default template.
     """
 
-    language: str = Field(default='ru')
+    language: str = Field(default='fa')
     email: str = Field(default='')
     subject: str = Field(default='')
     body_html: str = Field(default='')
@@ -1295,7 +1295,7 @@ async def update_template(
     if language not in AVAILABLE_LANGUAGES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f'Invalid language: {language}. Available: {AVAILABLE_LANGUAGES}',
+            detail=get_texts('fa').t('ADMIN_EMAIL_TEMPLATE_INVALID_LANGUAGE', '').format(language=language),
         )
 
     unknown = _unknown_placeholders(notification_type, data.subject, data.body_html)
@@ -1303,20 +1303,20 @@ async def update_template(
         listed = ', '.join(f'{{{var}}}' for var in unknown)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f'Неизвестные плейсхолдеры: {listed} — бот их не подставит, и они уйдут в письмо как есть',
+            detail=get_texts('fa').t('ADMIN_EMAIL_TEMPLATE_UNKNOWN_VARIABLES', '').format(variables=listed),
         )
     missing = _missing_required_placeholders(notification_type, data.subject, data.body_html)
     if missing:
         listed = ', '.join(f'{{{var}}}' for var in missing)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f'В шаблоне нет обязательных плейсхолдеров: {listed} — без них письмо бесполезно',
+            detail=get_texts('fa').t('ADMIN_EMAIL_TEMPLATE_REQUIRED_VARIABLES', '').format(variables=listed),
         )
     is_layout = notification_type == EMAIL_LAYOUT_TYPE
     if is_layout and not layout_is_valid(data.body_html):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='В обёртке нет плейсхолдера {content} — без него письма остались бы без текста',
+            detail=get_texts('fa').t('ADMIN_EMAIL_TEMPLATE_CONTENT_REQUIRED', ''),
         )
     result = await save_template_override(
         notification_type=notification_type,
@@ -1348,7 +1348,7 @@ async def set_template_enabled(
     if not data.enabled and not can_disable_email_type(notification_type):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='Это письмо нельзя отключить: без него пользователь не сможет войти или получить купленное',
+            detail=get_texts('fa').t('ADMIN_EMAIL_TEMPLATE_CANNOT_DISABLE', ''),
         )
     disabled = await set_email_type_enabled(db, notification_type, data.enabled)
     logger.info(
@@ -1398,7 +1398,12 @@ async def preview_template(
     """
     _validate_template_type(notification_type)
 
-    language = data.language if data.language in AVAILABLE_LANGUAGES else 'ru'
+    if data.language not in AVAILABLE_LANGUAGES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=get_texts('fa').t('ADMIN_EMAIL_TEMPLATE_INVALID_LANGUAGE', '').format(language=data.language),
+        )
+    language = data.language
     sample_context = _build_sample_context(notification_type)
     # Превью письма идёт в сохранённой обёртке — подтянуть её, если кэш устарел.
     await refresh_email_layout_cache()
@@ -1422,8 +1427,8 @@ async def preview_template(
             rendered_html = default_template['body_html']
             subject = default_template['subject']
         else:
-            rendered_html = '<p>Template not found</p>'
-            subject = 'N/A'
+            rendered_html = '<p>' + get_texts('fa').t('ADMIN_EMAIL_TEMPLATE_NOT_FOUND', '') + '</p>'
+            subject = get_texts('fa').t('ADMIN_EMAIL_TEMPLATE_NOT_FOUND', '')
 
     return {
         'subject': subject,
@@ -1444,19 +1449,24 @@ async def send_test_email(
     if not email_service.is_configured():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='SMTP is not configured',
+            detail=get_texts('fa').t('ADMIN_EMAIL_TEMPLATE_SMTP_MISSING', ''),
         )
 
     to_email = data.email or admin.email
     if not to_email:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='No email address provided and admin has no email',
+            detail=get_texts('fa').t('ADMIN_EMAIL_TEMPLATE_RECIPIENT_MISSING', ''),
         )
 
     _validate_template_type(notification_type)
 
-    language = data.language if data.language in AVAILABLE_LANGUAGES else 'ru'
+    if data.language not in AVAILABLE_LANGUAGES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=get_texts('fa').t('ADMIN_EMAIL_TEMPLATE_INVALID_LANGUAGE', '').format(language=data.language),
+        )
+    language = data.language
     sample_context = _build_sample_context(notification_type)
     await refresh_email_layout_cache(db)
 
@@ -1485,10 +1495,10 @@ async def send_test_email(
             else:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
-                    detail='Template not found',
+                    detail=get_texts('fa').t('ADMIN_EMAIL_TEMPLATE_NOT_FOUND', ''),
                 )
 
-    subject = f'[TEST] {subject}'
+    subject = f'[آزمایشی] {subject}' if language == 'fa' else f'[TEST] {subject}'
 
     try:
         success = await asyncio.to_thread(
@@ -1501,13 +1511,13 @@ async def send_test_email(
         logger.error('Ошибка отправки тестового email', e=e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f'Failed to send test email: {e!s}',
+            detail=get_texts('fa').t('ADMIN_EMAIL_TEMPLATE_SEND_FAILED', ''),
         )
 
     if not success:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail='Failed to send test email',
+            detail=get_texts('fa').t('ADMIN_EMAIL_TEMPLATE_SEND_FAILED', ''),
         )
 
     logger.info(

@@ -183,39 +183,51 @@ def _shared_error(
     if code not in ERROR_CODES:
         code = 'INTERNAL_ERROR'
     messages = {
-        'User is blacklisted': 'حساب شما مسدود شده است.',
-        'Account is deleted and must be restored through the bot': 'حساب حذف شده است. ابتدا از طریق ربات آن را بازیابی کنید.',
-        'User account is not active': 'حساب کاربری فعال نیست.',
-        'Service is under maintenance': 'سرویس در حال تعمیر و نگهداری است.',
-        'Required channel subscription is missing': 'برای ادامه، ابتدا در کانال‌های موردنیاز عضو شوید.',
-        'Bearer access token is required': 'برای ورود، توکن دسترسی لازم است.',
-        'Access token is invalid or expired': 'نشست نامعتبر یا منقضی شده است. دوباره وارد شوید.',
-        'Access token expired': 'نشست منقضی شده است. دوباره وارد شوید.',
-        'Access token payload is invalid': 'اطلاعات نشست نامعتبر است. دوباره وارد شوید.',
-        'User was not found': 'کاربر یافت نشد.',
-        'Session belongs to a different Telegram account': 'این نشست متعلق به حساب تلگرام دیگری است.',
-        'Replies to this ticket are blocked': 'پاسخ به این تیکت مسدود شده است.',
-        'Support tickets are disabled': 'پشتیبانی از طریق تیکت غیرفعال است.',
-        'You are blocked from contacting support': 'شما از تماس با پشتیبانی مسدود شده‌اید.',
-        'Resource not found': 'مورد درخواستی یافت نشد.',
-        'Internal support websocket error': 'ارتباط با پشتیبانی دچار خطا شد. دوباره تلاش کنید.',
-        'message exceeds maximum frame size': 'حجم پیام از حد مجاز بیشتر است.',
-        'message must be valid JSON': 'ساختار داده‌های ارسالی معتبر نیست.',
+        'User is blacklisted': 'SUPPORT_WS_ACCOUNT_BLACKLISTED',
+        'Account is deleted and must be restored through the bot': 'SUPPORT_WS_ACCOUNT_RESTORE_REQUIRED',
+        'User account is not active': 'SUPPORT_WS_ACCOUNT_INACTIVE',
+        'Service is under maintenance': 'SUPPORT_WS_MAINTENANCE',
+        'Required channel subscription is missing': 'SUPPORT_WS_CHANNEL_REQUIRED',
+        'Bearer access token is required': 'SUPPORT_WS_TOKEN_MISSING',
+        'Access token is invalid or expired': 'SUPPORT_WS_TOKEN_INVALID',
+        'Access token expired': 'SUPPORT_WS_TOKEN_EXPIRED',
+        'Access token payload is invalid': 'SUPPORT_WS_TOKEN_PAYLOAD_INVALID',
+        'User was not found': 'SUPPORT_WS_USER_NOT_FOUND',
+        'Session belongs to a different Telegram account': 'SUPPORT_WS_SESSION_ACCOUNT_MISMATCH',
+        'Replies to this ticket are blocked': 'SUPPORT_WS_TICKET_REPLIES_BLOCKED',
+        'Support tickets are disabled': 'SUPPORT_WS_TICKETS_DISABLED',
+        'You are blocked from contacting support': 'SUPPORT_WS_SUPPORT_BLOCKED',
+        'Resource not found': 'SUPPORT_WS_RESOURCE_NOT_FOUND',
+        'Internal support websocket error': 'SUPPORT_WS_INTERNAL_ERROR',
+        'message exceeds maximum frame size': 'SUPPORT_WS_FRAME_TOO_LARGE',
+        'message must be valid JSON': 'SUPPORT_WS_INVALID_JSON',
     }
     code_messages = {
-        'TICKET_CLOSED': 'این تیکت بسته شده است.',
-        'IDEMPOTENCY_CONFLICT': 'این درخواست با درخواست قبلی متفاوت است. دوباره تلاش کنید.',
-        'RATE_LIMITED': 'تعداد درخواست‌ها زیاد است. کمی بعد دوباره تلاش کنید.',
-        'UNSUPPORTED_MEDIA_TYPE': 'نوع فایل پشتیبانی نمی‌شود.',
-        'UPLOAD_NOT_FOUND': 'بارگذاری فایل یافت نشد.',
-        'UPLOAD_EXPIRED': 'مهلت بارگذاری فایل تمام شده است.',
-        'UPLOAD_CANCELLED': 'بارگذاری فایل لغو شده است.',
-        'UPLOAD_CHECKSUM_MISMATCH': 'فایل بارگذاری‌شده با فایل اصلی مطابقت ندارد.',
-        'DOWNLOAD_NOT_FOUND': 'فایل درخواستی یافت نشد.',
-        'DOWNLOAD_EXPIRED': 'مهلت دریافت فایل تمام شده است.',
-        'PAYLOAD_TOO_LARGE': 'حجم دادهٔ ارسالی بیش از حد مجاز است.',
+        'AUTH_REQUIRED': 'SUPPORT_WS_TOKEN_MISSING',
+        'AUTH_EXPIRED': 'SUPPORT_WS_TOKEN_EXPIRED',
+        'NOT_FOUND': 'SUPPORT_WS_RESOURCE_NOT_FOUND',
+        'CONFLICT': 'SUPPORT_WS_CODE_CONFLICT',
+        'BACKPRESSURE': 'SUPPORT_WS_CODE_BACKPRESSURE',
+        'INTERNAL_ERROR': 'SUPPORT_WS_INTERNAL_ERROR',
+        'TICKET_CLOSED': 'SUPPORT_WS_CODE_TICKET_CLOSED',
+        'IDEMPOTENCY_CONFLICT': 'SUPPORT_WS_CODE_IDEMPOTENCY_CONFLICT',
+        'RATE_LIMITED': 'SUPPORT_WS_CODE_RATE_LIMITED',
+        'UNSUPPORTED_MEDIA_TYPE': 'SUPPORT_WS_CODE_UNSUPPORTED_MEDIA_TYPE',
+        'UPLOAD_NOT_FOUND': 'SUPPORT_WS_CODE_UPLOAD_NOT_FOUND',
+        'UPLOAD_EXPIRED': 'SUPPORT_WS_CODE_UPLOAD_EXPIRED',
+        'UPLOAD_CANCELLED': 'SUPPORT_WS_CODE_UPLOAD_CANCELLED',
+        'UPLOAD_CHECKSUM_MISMATCH': 'SUPPORT_WS_CODE_UPLOAD_CHECKSUM_MISMATCH',
+        'DOWNLOAD_NOT_FOUND': 'SUPPORT_WS_CODE_DOWNLOAD_NOT_FOUND',
+        'DOWNLOAD_EXPIRED': 'SUPPORT_WS_CODE_DOWNLOAD_EXPIRED',
+        'PAYLOAD_TOO_LARGE': 'SUPPORT_WS_CODE_PAYLOAD_TOO_LARGE',
     }
-    message = messages.get(message, code_messages.get(code, message))
+    key = messages.get(message) or code_messages.get(code)
+    if key:
+        message = get_texts('fa').t(key)
+    elif code == 'FORBIDDEN' and not re.search(r'[\u0600-\u06ff]', message):
+        message = get_texts('fa').t('SUPPORT_WS_PERMISSION_DENIED')
+    elif code == 'VALIDATION_ERROR' and not re.search(r'[\u0600-\u06ff]', message):
+        message = get_texts('fa').t('SUPPORT_WS_INVALID_REQUEST')
     return {
         'code': code,
         'message': message,
@@ -982,7 +994,7 @@ async def _handle_ticket_reply(db: AsyncSession, session: SupportWsSession, payl
     media_type = primary.get('type') if primary else None
     try:
         if is_from_admin:
-            notification = await TicketNotificationCRUD.create_user_notification_for_admin_reply(db, ticket, body)
+            notification = await TicketNotificationCRUD.create_user_notification_for_admin_reply(db, ticket, body, language=getattr(ticket.user, 'language', None) or 'fa')
             if notification:
                 await notify_user_ticket_reply(ticket.user_id, ticket.id, body[:100])
         else:
@@ -1455,7 +1467,8 @@ def _map_exception(command: str, exc: Exception) -> dict[str, Any]:
         }
         if message in permission_keys:
             message = get_texts('fa').t(permission_keys[message])
-        elif message.startswith('Permission denied: '):
+        elif message not in {'Replies to this ticket are blocked', 'Support tickets are disabled',
+                             'You are blocked from contacting support'}:
             message = get_texts('fa').t('SUPPORT_WS_PERMISSION_DENIED')
         return _shared_error('FORBIDDEN', message, resource_type='ticket')
     if isinstance(exc, LookupError):
@@ -1497,6 +1510,8 @@ def _map_exception(command: str, exc: Exception) -> dict[str, Any]:
             message = get_texts('fa').t('SUPPORT_WS_ALLOWED_VALUES').format(field=match[1], values=match[2])
         elif message.startswith('Unsupported command: '):
             message = get_texts('fa').t('SUPPORT_WS_UNSUPPORTED_COMMAND').format(command=message.partition(': ')[2])
+        else:
+            message = get_texts('fa').t('SUPPORT_WS_INVALID_REQUEST')
         return _shared_error('VALIDATION_ERROR', message, resource_type=None)
     if isinstance(exc, RuntimeError) and message in ERROR_CODES:
         resource_type = (

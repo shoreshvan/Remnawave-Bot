@@ -48,7 +48,7 @@ def get_delete_keyboard(language: str | None = None) -> InlineKeyboardMarkup:
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=get_texts(language or settings.DEFAULT_LANGUAGE).t('BAN_NOTICE_016', '🗑 Удалить'),
+                    text=get_texts(language or 'fa').t('BAN_NOTICE_016', '🗑 Удалить'),
                     callback_data='ban_notify:delete',
                 )
             ]
@@ -130,7 +130,7 @@ class BanNotificationService:
 
         # Находим пользователя
         user = await self._find_user_by_identifier(db, user_identifier)
-        language = getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE
+        language = getattr(user, 'language', None) or 'fa'
         if not user:
             logger.warning('Пользователь не найден в базе данных', user_identifier=user_identifier)
             return False, f'Пользователь не найден: {user_identifier}', None
@@ -224,7 +224,7 @@ class BanNotificationService:
 
         # Находим пользователя
         user = await self._find_user_by_identifier(db, user_identifier)
-        language = getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE
+        language = getattr(user, 'language', None) or 'fa'
         if not user:
             logger.warning('Пользователь не найден в базе данных', user_identifier=user_identifier)
             return False, f'Пользователь не найден: {user_identifier}', None
@@ -280,7 +280,7 @@ class BanNotificationService:
 
         # Находим пользователя
         user = await self._find_user_by_identifier(db, user_identifier)
-        language = getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE
+        language = getattr(user, 'language', None) or 'fa'
         if not user:
             logger.warning('Пользователь не найден в базе данных', user_identifier=user_identifier)
             return False, f'Пользователь не найден: {user_identifier}', None
@@ -352,7 +352,7 @@ class BanNotificationService:
 
         # Находим пользователя
         user = await self._find_user_by_identifier(db, user_identifier)
-        language = getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE
+        language = getattr(user, 'language', None) or 'fa'
         if not user:
             logger.warning('Пользователь не найден в базе данных', user_identifier=user_identifier)
             return False, f'Пользователь не найден: {user_identifier}', None
@@ -450,7 +450,7 @@ class BanNotificationService:
 
         # Находим пользователя
         user = await self._find_user_by_identifier(db, user_identifier)
-        language = getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE
+        language = getattr(user, 'language', None) or 'fa'
         if not user:
             logger.warning('Пользователь не найден в базе данных', user_identifier=user_identifier)
             return False, f'Пользователь не найден: {user_identifier}', None
@@ -557,7 +557,7 @@ class BanNotificationService:
             return False, f'Неизвестный тип бана: {notification_type}', None
 
         user = await self._find_user_by_identifier(db, user_identifier)
-        language = getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE
+        language = getattr(user, 'language', None) or 'fa'
         if not user:
             logger.warning('Пользователь не найден в базе данных', user_identifier=user_identifier)
             return False, f'Пользователь не найден: {user_identifier}', None

@@ -130,16 +130,16 @@ async def test_email_reason_localizes_only_builtin_fragments(monkeypatch, langua
 
 
 @pytest.mark.asyncio
-async def test_ban_user_without_language_uses_configured_default(monkeypatch):
+async def test_ban_user_without_language_uses_persian(monkeypatch):
     service = _setup(monkeypatch, 'ru')
-    monkeypatch.setattr(settings, 'DEFAULT_LANGUAGE', 'fa')
+    monkeypatch.setattr(settings, 'DEFAULT_LANGUAGE', 'ru')
     service._find_user_by_identifier.return_value = SimpleNamespace(id=7, telegram_id=123)
     await _invoke(service, 'enabled')
     assert service._bot.send_message.await_args.kwargs['text'] == get_texts('fa').t('BAN_DEFAULT_ENABLED')
 
 
 def test_template_setting_names_cover_exact_configuration_defaults():
-    tree = ast.parse(Path(module.__file__).read_text())
+    tree = ast.parse(Path(module.__file__).read_text(encoding='utf-8'))
     names = {
         n.value
         for n in ast.walk(tree)

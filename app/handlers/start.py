@@ -1083,7 +1083,10 @@ async def handle_potential_referral_code(message: types.Message, state: FSMConte
             language = _registration_language(data, message.from_user, user)
             texts = get_texts(language)
 
-            rules_text = await _rules_for_telegram(language)
+            rules_text = await _rules_for_telegram(language, db)
+            if not rules_text:
+                await message.answer(get_texts('fa').t('CABINET_INFO_FA_RULES_MISSING'))
+                return
             await answer_long_text(message, rules_text, reply_markup=get_rules_keyboard(language))
             await state.set_state(RegistrationStates.waiting_for_rules_accept)
             logger.info('📋 Правила отправлены после ввода реферального кода')
@@ -1118,7 +1121,10 @@ async def handle_potential_referral_code(message: types.Message, state: FSMConte
             language = _registration_language(data, message.from_user, user)
             texts = get_texts(language)
 
-            rules_text = await _rules_for_telegram(language)
+            rules_text = await _rules_for_telegram(language, db)
+            if not rules_text:
+                await message.answer(get_texts('fa').t('CABINET_INFO_FA_RULES_MISSING'))
+                return
             await answer_long_text(message, rules_text, reply_markup=get_rules_keyboard(language))
             await state.set_state(RegistrationStates.waiting_for_rules_accept)
             logger.info('📋 Правила отправлены после принятия промокода')
@@ -1218,7 +1224,10 @@ async def _continue_registration_after_language(
                 await _complete_registration_wrapper()
         return
 
-    rules_text = await _rules_for_telegram(language)
+    rules_text = await _rules_for_telegram(language, db)
+    if not rules_text:
+        await target_message.answer(get_texts('fa').t('CABINET_INFO_FA_RULES_MISSING'))
+        return
     try:
         await answer_long_text(target_message, rules_text, reply_markup=get_rules_keyboard(language))
     except TelegramForbiddenError:
@@ -1916,7 +1925,7 @@ async def process_language_selection(
     )
 
 
-async def _rules_for_telegram(language: str) -> str:
+async def _rules_for_telegram(language: str, db: AsyncSession | None = None) -> str:
     """Правила для регистрации — в разметке, которую принимает Telegram.
 
     Текст правил редактируется в кабинете как HTML (заголовки, абзацы, списки),
@@ -1924,6 +1933,13 @@ async def _rules_for_telegram(language: str) -> str:
     шаге правил с «Unsupported start tag». Если после очистки текста не осталось,
     показываются правила по умолчанию из локали — пустое сообщение Telegram не примет.
     """
+    if (language or '').split('-')[0].lower() == 'fa':
+        from app.database.crud.rules import get_rules_by_language
+
+        if db is None:
+            return ''
+        rules = await get_rules_by_language(db, 'fa')
+        return html_to_telegram(rules.content or '') if rules else ''
     return html_to_telegram(await get_rules(language)) or html_to_telegram(get_default_rules(language))
 
 
@@ -1937,7 +1953,19 @@ async def _show_privacy_policy_after_rules(
     Показывает политику конфиденциальности после принятия правил.
     Возвращает True, если политика была показана, False если её нет или произошла ошибка.
     """
-    policy = await PrivacyPolicyService.get_policy(db, language, fallback=True)
+    is_persian = PrivacyPolicyService.normalize_language(language) == 'fa'
+    policy = await PrivacyPolicyService.get_policy(db, language, fallback=not is_persian)
+
+    if is_persian and not policy:
+        default_language = PrivacyPolicyService.normalize_language(settings.DEFAULT_LANGUAGE)
+        default_policy = (
+            await PrivacyPolicyService.get_policy(db, default_language, fallback=False)
+            if default_language != 'fa'
+            else None
+        )
+        if default_policy and default_policy.is_enabled:
+            await callback.message.answer(get_texts('fa').t('REGISTRATION_PRIVACY_PERSIAN_UNAVAILABLE'))
+            return True
 
     if not policy or not policy.is_enabled:
         logger.info('⚠️ Политика конфиденциальности не включена, пропускаем её показ')
@@ -1947,6 +1975,9 @@ async def _show_privacy_policy_after_rules(
     # без преобразования <h1>/<p> из редактора роняли этот шаг регистрации.
     privacy_policy_text = html_to_telegram(policy.content)
     if not privacy_policy_text:
+        if is_persian:
+            await callback.message.answer(get_texts('fa').t('REGISTRATION_PRIVACY_PERSIAN_UNAVAILABLE'))
+            return True
         privacy_policy_text = html_to_telegram(get_privacy_policy(language))
         if not privacy_policy_text:
             logger.info('⚠️ Политика конфиденциальности включена, но дефолтный текст пустой, пропускаем показ')
@@ -1984,7 +2015,7 @@ async def _show_privacy_policy_after_rules(
             return True
         except Exception as e2:
             logger.error('Критическая ошибка при отправке политики конфиденциальности', e2=e2, exc_info=True)
-            return False
+            return is_persian
 
 
 async def _continue_registration_after_rules(
@@ -3342,7 +3373,10 @@ async def required_sub_channel_check(
                 )
                 await state.set_state(RegistrationStates.waiting_for_referral_code)
             else:
-                rules_text = await _rules_for_telegram(language)
+                rules_text = await _rules_for_telegram(language, db)
+                if not rules_text:
+                    await bot.send_message(query.from_user.id, get_texts('fa').t('CABINET_INFO_FA_RULES_MISSING'))
+                    return None
 
                 if settings.ENABLE_LOGO_MODE and not caption_exceeds_telegram_limit(rules_text):
                     _result = await bot.send_photo(

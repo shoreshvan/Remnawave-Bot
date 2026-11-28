@@ -631,7 +631,7 @@ class MiniAppSubscriptionPurchaseService:
         context: PurchaseOptionsContext,
         selection_payload: dict[str, Any],
     ) -> PurchaseSelection:
-        texts = get_texts(getattr(context.user, 'language', None))
+        texts = get_texts(getattr(context.user, 'language', None) or 'fa')
         period_id = (
             selection_payload.get('period_id')
             or selection_payload.get('periodId')
@@ -722,7 +722,7 @@ class MiniAppSubscriptionPurchaseService:
         context: PurchaseOptionsContext,
         selection: PurchaseSelection,
     ) -> PurchasePricingResult:
-        texts = get_texts(getattr(context.user, 'language', None))
+        texts = get_texts(getattr(context.user, 'language', None) or 'fa')
         months = selection.period.months
 
         # PricingEngine — single source of truth (includes promo-offer internally).
@@ -780,7 +780,7 @@ class MiniAppSubscriptionPurchaseService:
         context: PurchaseOptionsContext,
         pricing: PurchasePricingResult,
     ) -> dict[str, Any]:
-        texts = get_texts(getattr(context.user, 'language', None))
+        texts = get_texts(getattr(context.user, 'language', None) or 'fa')
         details = pricing.details
 
         total_discount = pricing.base_original_total - pricing.final_total
@@ -851,7 +851,7 @@ class MiniAppSubscriptionPurchaseService:
                 'MINIAPP_PURCHASE_DISCOUNT_PROMO',
                 'Promo offer: -{amount} ({percent}%)',
             ).format(
-                amount=texts.format_price(pricing.promo_discount_value),
+                amount=texts.format_price(pricing.promo_discount_value, round_kopeks=False),
                 percent=pricing.promo_discount_percent,
             )
             discount_lines.append(promo_discount_line)
@@ -931,7 +931,7 @@ class MiniAppSubscriptionPurchaseService:
                     'MINIAPP_PURCHASE_BREAKDOWN_PROMO',
                     'Promo discount',
                 ),
-                'value': f'- {texts.format_price(pricing.promo_discount_value)}',
+                'value': f'- {texts.format_price(pricing.promo_discount_value, round_kopeks=False)}',
             }
             if promo_discount_line:
                 promo_item['discount_label'] = promo_discount_line
@@ -951,24 +951,24 @@ class MiniAppSubscriptionPurchaseService:
         return {
             'total_price_kopeks': pricing.final_total,
             'totalPriceKopeks': pricing.final_total,
-            'total_price_label': texts.format_price(pricing.final_total),
-            'totalPriceLabel': texts.format_price(pricing.final_total),
+            'total_price_label': texts.format_price(pricing.final_total, round_kopeks=False),
+            'totalPriceLabel': texts.format_price(pricing.final_total, round_kopeks=False),
             'original_price_kopeks': pricing.base_original_total if total_discount else None,
             'originalPriceKopeks': pricing.base_original_total if total_discount else None,
-            'original_price_label': texts.format_price(pricing.base_original_total) if total_discount else None,
-            'originalPriceLabel': texts.format_price(pricing.base_original_total) if total_discount else None,
+            'original_price_label': texts.format_price(pricing.base_original_total, round_kopeks=False) if total_discount else None,
+            'originalPriceLabel': texts.format_price(pricing.base_original_total, round_kopeks=False) if total_discount else None,
             'discount_percent': overall_discount_percent,
             'discountPercent': overall_discount_percent,
             'discount_label': texts.t(
                 'MINIAPP_PURCHASE_SUMMARY_DISCOUNT',
                 'You save {amount}',
-            ).format(amount=texts.format_price(total_discount))
+            ).format(amount=texts.format_price(total_discount, round_kopeks=False))
             if total_discount
             else None,
             'discountLabel': texts.t(
                 'MINIAPP_PURCHASE_SUMMARY_DISCOUNT',
                 'You save {amount}',
-            ).format(amount=texts.format_price(total_discount))
+            ).format(amount=texts.format_price(total_discount, round_kopeks=False))
             if total_discount
             else None,
             'discount_lines': discount_lines,
@@ -1330,7 +1330,7 @@ class MiniAppSubscriptionPurchaseService:
                 '⚡ Extra discount {percent}%: -{amount}',
             ).format(
                 percent=pricing.promo_discount_percent,
-                amount=texts.format_price(pricing.promo_discount_value),
+                amount=texts.format_price(pricing.promo_discount_value, round_kopeks=False),
             )
             message = f'{message}\n\n{note}'
 

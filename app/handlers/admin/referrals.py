@@ -22,6 +22,7 @@ from app.services.referral_withdrawal_service import localize_withdrawal_detail,
 from app.states import AdminStates
 from app.utils.chat_scope import callback_from_group
 from app.utils.decorators import admin_required, error_handler
+from app.utils.formatting import format_toman_number
 from app.utils.timezone import format_local_datetime, local_day_bounds, local_day_start
 
 
@@ -653,11 +654,16 @@ async def show_pending_withdrawal_requests(callback: types.CallbackQuery, db_use
         )
 
         text += f'<b>#{req.id}</b> — {user_name} (ID{user_tg_id})\n'
-        text += (
-            get_texts(db_user.language)
-            .t('ADMIN_REFERRALS_UI_027', '💰 {v0:.0f}₽ | {v1} Риск: {v2}/100\n')
-            .format(v0=req.amount_kopeks / 100, v1=risk_emoji, v2=req.risk_score)
-        )
+        if (db_user.language or 'fa').split('-')[0].lower() == 'fa':
+            text += get_texts('fa').t('ADMIN_WITHDRAWAL_FA_LIST_AMOUNT').format(
+                amount=settings.format_price(req.amount_kopeks, round_kopeks=False), risk_emoji=risk_emoji, risk=req.risk_score
+            )
+        else:
+            text += (
+                get_texts(db_user.language)
+                .t('ADMIN_REFERRALS_UI_027', '💰 {v0:.0f}₽ | {v1} Риск: {v2}/100\n')
+                .format(v0=req.amount_kopeks / 100, v1=risk_emoji, v2=req.risk_score)
+            )
         text += f'📅 {format_local_datetime(req.created_at, "%d.%m.%Y %H:%M")}\n\n'
 
     keyboard_rows = []
@@ -665,7 +671,7 @@ async def show_pending_withdrawal_requests(callback: types.CallbackQuery, db_use
         keyboard_rows.append(
             [
                 types.InlineKeyboardButton(
-                    text=f'#{req.id} — {req.amount_kopeks / 100:.0f}₽', callback_data=f'admin_withdrawal_view_{req.id}'
+                    text=f'#{req.id} — {settings.format_price(req.amount_kopeks, round_kopeks=False)}', callback_data=f'admin_withdrawal_view_{req.id}'
                 )
             ]
         )
@@ -728,17 +734,18 @@ async def view_withdrawal_request(callback: types.CallbackQuery, db_user: User, 
         WithdrawalRequestStatus.CANCELLED.value: get_texts(db_user.language).t('ADMIN_REFERRALS_UI_081', '🚫 Отменена'),
     }.get(request.status, request.status)
 
+    is_persian = (db_user.language or 'fa').split('-')[0].lower() == 'fa'
     text = (
-        get_texts(db_user.language)
+        get_texts(db_user.language or 'fa')
         .t(
-            'ADMIN_REFERRALS_UI_003',
+            'ADMIN_WITHDRAWAL_FA_DETAIL' if is_persian else 'ADMIN_REFERRALS_UI_003',
             '\n📋 <b>Заявка #{v0}</b>\n\n👤 Пользователь: {v1}\n🆔 ID: <code>{v2}</code>\n💰 Сумма: <b>{v3:.0f}₽</b>\n📊 Статус: {v4}\n\n💳 <b>Реквизиты:</b>\n<code>{v5}</code>\n\n📅 Создана: {v6}\n\n{v7}\n',
         )
         .format(
             v0=request.id,
             v1=user_name,
             v2=user_tg_id,
-            v3=request.amount_kopeks / 100,
+            v3=settings.format_price(request.amount_kopeks, round_kopeks=False) if is_persian else request.amount_kopeks / 100,
             v4=status_text,
             v5=html.escape(request.payment_details or ''),
             v6=format_local_datetime(request.created_at, '%d.%m.%Y %H:%M'),
@@ -784,7 +791,7 @@ async def approve_withdrawal_request(callback: types.CallbackQuery, db_user: Use
         user = await get_user_by_id(db, request.user_id)
         if user and user.telegram_id:
             try:
-                texts = get_texts(user.language)
+                texts = get_texts(user.language or 'fa')
                 await callback.bot.send_message(
                     user.telegram_id,
                     texts.t(
@@ -793,7 +800,7 @@ async def approve_withdrawal_request(callback: types.CallbackQuery, db_user: Use
                         'Сумма: <b>{amount}</b>\n'
                         'Средства списаны с баланса.\n\n'
                         'Ожидайте перевод на указанные реквизиты.',
-                    ).format(id=request.id, amount=texts.format_price(request.amount_kopeks)),
+                    ).format(id=request.id, amount=texts.format_price(request.amount_kopeks, round_kopeks=False)),
                 )
             except Exception as e:
                 logger.error('Ошибка отправки уведомления пользователю', error=e)
@@ -824,7 +831,8 @@ async def reject_withdrawal_request(callback: types.CallbackQuery, db_user: User
         return
 
     success, _error = await referral_withdrawal_service.reject_request(
-        db, request_id, db_user.id, 'Отклонено администратором'
+        db, request_id, db_user.id,
+        get_texts(db_user.language or 'fa').t('ADMIN_WITHDRAWAL_REJECTED_COMMENT', 'Отклонено администратором'),
     )
 
     if success:
@@ -832,7 +840,7 @@ async def reject_withdrawal_request(callback: types.CallbackQuery, db_user: User
         user = await get_user_by_id(db, request.user_id)
         if user and user.telegram_id:
             try:
-                texts = get_texts(user.language)
+                texts = get_texts(user.language or 'fa')
                 await callback.bot.send_message(
                     user.telegram_id,
                     texts.t(
@@ -840,7 +848,7 @@ async def reject_withdrawal_request(callback: types.CallbackQuery, db_user: User
                         '❌ <b>Заявка на вывод #{id} отклонена</b>\n\n'
                         'Сумма: <b>{amount}</b>\n\n'
                         'Если у вас есть вопросы, обратитесь в поддержку.',
-                    ).format(id=request.id, amount=texts.format_price(request.amount_kopeks)),
+                    ).format(id=request.id, amount=texts.format_price(request.amount_kopeks, round_kopeks=False)),
                 )
             except Exception as e:
                 logger.error('Ошибка отправки уведомления пользователю', error=e)
@@ -870,14 +878,17 @@ async def complete_withdrawal_request(callback: types.CallbackQuery, db_user: Us
         )
         return
 
-    success, _error = await referral_withdrawal_service.complete_request(db, request_id, db_user.id, 'Перевод выполнен')
+    success, _error = await referral_withdrawal_service.complete_request(
+        db, request_id, db_user.id,
+        get_texts(db_user.language or 'fa').t('ADMIN_WITHDRAWAL_COMPLETED_COMMENT', 'Перевод выполнен'),
+    )
 
     if success:
         # Уведомляем пользователя (только если есть telegram_id)
         user = await get_user_by_id(db, request.user_id)
         if user and user.telegram_id:
             try:
-                texts = get_texts(user.language)
+                texts = get_texts(user.language or 'fa')
                 await callback.bot.send_message(
                     user.telegram_id,
                     texts.t(
@@ -885,7 +896,7 @@ async def complete_withdrawal_request(callback: types.CallbackQuery, db_user: Us
                         '💸 <b>Выплата по заявке #{id} выполнена!</b>\n\n'
                         'Сумма: <b>{amount}</b>\n\n'
                         'Деньги отправлены на указанные реквизиты.',
-                    ).format(id=request.id, amount=texts.format_price(request.amount_kopeks)),
+                    ).format(id=request.id, amount=texts.format_price(request.amount_kopeks, round_kopeks=False)),
                 )
             except Exception as e:
                 logger.error('Ошибка отправки уведомления пользователю', error=e)
@@ -1618,16 +1629,19 @@ async def check_missing_bonuses(callback: types.CallbackQuery, db_user: User, db
         )
 
         if report.missing_bonuses:
+            is_persian = (db_user.language or 'fa').split('-')[0].lower() == 'fa'
+            def money(value):
+                return format_toman_number(value) if is_persian else value / 100
             text += (
-                get_texts(db_user.language)
+                get_texts(db_user.language or 'fa')
                 .t(
-                    'ADMIN_REFERRALS_UI_067',
+                    'ADMIN_REFERRALS_FA_MISSING_TOTALS' if is_persian else 'ADMIN_REFERRALS_UI_067',
                     '\n💰 <b>Требуется начислить:</b>\n• Рефералам: {v0:.0f}₽\n• Рефереерам: {v1:.0f}₽\n• <b>Итого: {v2:.0f}₽</b>\n\n👤 <b>Список ({v3} чел.):</b>\n',
                 )
                 .format(
-                    v0=report.total_missing_to_referrals / 100,
-                    v1=report.total_missing_to_referrers / 100,
-                    v2=(report.total_missing_to_referrals + report.total_missing_to_referrers) / 100,
+                    v0=money(report.total_missing_to_referrals),
+                    v1=money(report.total_missing_to_referrers),
+                    v2=money(report.total_missing_to_referrals + report.total_missing_to_referrers),
                     v3=len(report.missing_bonuses),
                 )
             )
@@ -1645,14 +1659,14 @@ async def check_missing_bonuses(callback: types.CallbackQuery, db_user: User, db
                     .format(v0=referrer_name)
                 )
                 text += (
-                    get_texts(db_user.language)
-                    .t('ADMIN_REFERRALS_UI_096', '\n   └ Пополнение: {v0:.0f}₽')
-                    .format(v0=mb.first_topup_amount_kopeks / 100)
+                    get_texts(db_user.language or 'fa')
+                    .t('ADMIN_REFERRALS_FA_MISSING_TOPUP' if is_persian else 'ADMIN_REFERRALS_UI_096', '\n   └ Пополнение: {v0:.0f}₽')
+                    .format(v0=money(mb.first_topup_amount_kopeks))
                 )
                 text += (
-                    get_texts(db_user.language)
-                    .t('ADMIN_REFERRALS_UI_097', '\n   └ Бонусы: {v0:.0f}₽ + {v1:.0f}₽')
-                    .format(v0=mb.referral_bonus_amount / 100, v1=mb.referrer_bonus_amount / 100)
+                    get_texts(db_user.language or 'fa')
+                    .t('ADMIN_REFERRALS_FA_MISSING_BONUSES' if is_persian else 'ADMIN_REFERRALS_UI_097', '\n   └ Бонусы: {v0:.0f}₽ + {v1:.0f}₽')
+                    .format(v0=money(mb.referral_bonus_amount), v1=money(mb.referrer_bonus_amount))
                 )
 
             if len(report.missing_bonuses) > 15:
@@ -1747,17 +1761,21 @@ async def apply_missing_bonuses(callback: types.CallbackQuery, db_user: User, db
         # Применяем исправления
         fix_report = await referral_diagnostics_service.fix_missing_bonuses(db, report.missing_bonuses, apply=True)
 
+        is_persian = (db_user.language or 'fa').split('-')[0].lower() == 'fa'
+        def money(value):
+            return format_toman_number(value) if is_persian else value / 100
+
         text = (
-            get_texts(db_user.language)
+            get_texts(db_user.language or 'fa')
             .t(
-                'ADMIN_REFERRALS_UI_039',
+                'ADMIN_REFERRALS_FA_BONUSES_PAID' if is_persian else 'ADMIN_REFERRALS_UI_039',
                 '\n✅ <b>Бонусы начислены!</b>\n\n📊 <b>Результат:</b>\n• Обработано: {v0} пользователей\n• Начислено рефералам: {v1:.0f}₽\n• Начислено рефереерам: {v2:.0f}₽\n• <b>Итого: {v3:.0f}₽</b>\n',
             )
             .format(
                 v0=fix_report.users_fixed,
-                v1=fix_report.bonuses_to_referrals / 100,
-                v2=fix_report.bonuses_to_referrers / 100,
-                v3=(fix_report.bonuses_to_referrals + fix_report.bonuses_to_referrers) / 100,
+                v1=money(fix_report.bonuses_to_referrals),
+                v2=money(fix_report.bonuses_to_referrers),
+                v3=money(fix_report.bonuses_to_referrals + fix_report.bonuses_to_referrers),
             )
         )
 

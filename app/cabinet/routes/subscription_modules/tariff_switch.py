@@ -42,7 +42,7 @@ async def _resolve_switch_subscription(
     db: AsyncSession, user: User, subscription_id: int | None
 ) -> Subscription | None:
     """Never guess which subscription a multi-subscription switch will charge."""
-    texts = get_texts(user.language)
+    texts = get_texts(user.language or 'fa')
     if subscription_id is not None and subscription_id <= 0:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=texts.t('CABINET_SUBSCRIPTION_NOT_FOUND', 'Subscription not found'))
     if settings.is_multi_tariff_enabled() and subscription_id is None:
@@ -66,10 +66,10 @@ async def preview_tariff_switch(
     request: TariffPurchaseRequest,
     user: User = Depends(get_current_cabinet_user),
     db: AsyncSession = Depends(get_cabinet_db),
-    subscription_id: int | None = QueryParam(None, description='Subscription ID for multi-tariff'),
+    subscription_id: int | None = QueryParam(None, description=get_texts('fa').t('CABINET_TARIFF_SWITCH_SUBSCRIPTION_ID_PARAM')),
 ) -> dict[str, Any]:
     """Preview tariff switch - shows cost calculation."""
-    texts = get_texts(user.language)
+    texts = get_texts(user.language or 'fa')
     if not settings.is_tariffs_mode():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -205,7 +205,7 @@ async def preview_tariff_switch(
         'new_tariff_name': new_tariff.name,
         'remaining_days': remaining_days,
         'upgrade_cost_kopeks': upgrade_cost,
-        'upgrade_cost_label': settings.format_price(upgrade_cost) if upgrade_cost > 0 else texts.t('CABINET_TARIFF_SWITCH_FREE_LABEL', 'Бесплатно'),
+        'upgrade_cost_label': settings.format_price(upgrade_cost, round_kopeks=False) if upgrade_cost > 0 else texts.t('CABINET_TARIFF_SWITCH_FREE_LABEL', 'Бесплатно'),
         'balance_kopeks': balance,
         # Когда есть нехватка <1₽ (FX-rounding), показ копеек обязателен — без него
         # юзер видит "Баланс 150 ₽, не хватает 0 ₽" и думает что баг.
@@ -230,10 +230,10 @@ async def switch_tariff(
     request: TariffPurchaseRequest,
     user: User = Depends(get_current_cabinet_user),
     db: AsyncSession = Depends(get_cabinet_db),
-    subscription_id: int | None = QueryParam(None, description='Subscription ID for multi-tariff'),
+    subscription_id: int | None = QueryParam(None, description=get_texts('fa').t('CABINET_TARIFF_SWITCH_SUBSCRIPTION_ID_PARAM')),
 ) -> dict[str, Any]:
     """Switch to a different tariff without changing end date."""
-    texts = get_texts(user.language)
+    texts = get_texts(user.language or 'fa')
     if not settings.is_tariffs_mode():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -686,7 +686,7 @@ async def switch_tariff(
         'new_tariff_name': new_tariff.name,
         'charged_kopeks': upgrade_cost,
         'balance_kopeks': user.balance_kopeks,
-        'balance_label': settings.format_price(user.balance_kopeks),
+        'balance_label': settings.format_price(user.balance_kopeks, round_kopeks=False),
     }
 
     # Add discount info if applicable

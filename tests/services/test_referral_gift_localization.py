@@ -118,6 +118,32 @@ async def test_registration_uses_referee_and_referrer_language(monkeypatch, wire
     assert wired.earnings[0]['amount_kopeks'] == 0
 
 
+@pytest.mark.asyncio
+async def test_registration_does_not_promise_notice_or_bonus_when_both_are_disabled(monkeypatch, wired):
+    from app.services.referral_contest_service import referral_contest_service
+
+    wired.referrer.language = 'fa'
+    wired.referral.language = 'fa'
+    monkeypatch.setattr(settings, 'REFERRAL_INVITER_BONUS_KOPEKS', 0)
+    monkeypatch.setattr(referral_service, 'get_effective_referral_commission_percent', lambda user: 0)
+    monkeypatch.setattr(referral_contest_service, 'on_referral_registration', AsyncMock())
+    db = AsyncMock()
+    db.execute.return_value = SimpleNamespace(scalar_one_or_none=lambda: None)
+    assert await referral_service.process_referral_registration(db, 2, 1, bot=object())
+    inviter = next(call for call in referral_service.send_referral_notification.await_args_list
+                   if call.kwargs['user'] is wired.referrer)
+    assert 'ثبت‌نام کرد' in inviter.args[2]
+    assert 'شارژ کند' not in inviter.args[2] and 'اعلان دریافت' not in inviter.args[2]
+
+
+def test_persian_commission_messages_do_not_promise_unlimited_rewards():
+    texts = get_texts('fa')
+    for key in ('REFERRAL_GIFT_UI_013', 'REFERRAL_GIFT_UI_027'):
+        text = texts.t(key).format(value1=25)
+        assert 'شرایط برنامه' in text
+        assert 'هر شارژ' not in text
+
+
 @pytest.mark.parametrize('language', ['ru', 'en', 'ua', 'zh', 'fa'])
 @pytest.mark.parametrize('event', [RewardEvent.REGISTRATION, RewardEvent.FIRST_TOPUP, RewardEvent.REPEAT_TOPUP])
 @pytest.mark.asyncio

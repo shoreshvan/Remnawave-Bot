@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.localization.texts import get_texts
+from app.utils.formatting import format_toman_number
 from app.database.models import (
     ReferralEarning,
     Transaction,
@@ -42,27 +43,28 @@ _WITHDRAWAL_DETAIL_KEYS = {
     'Заявка не найдена': 'ADMIN_WITHDRAWAL_DETAIL_NOT_FOUND',
     'Заявка уже обработана': 'ADMIN_WITHDRAWAL_DETAIL_PROCESSED',
     'Пользователь не найден': 'ADMIN_WITHDRAWAL_DETAIL_USER_NOT_FOUND',
+    'Заявка не в статусе "одобрена"': 'ADMIN_WITHDRAWAL_DETAIL_NOT_APPROVED',
 }
 _WITHDRAWAL_DETAIL_PATTERNS = [
     (
-        '🔴\\ Пополнил\\ (?P<v0>-?\\d+(?:\\.\\d+)?)₽,\\ но\\ ничего\\ не\\ покупал!',
+        '🔴\\ Пополнил\\ (?P<v0>-?\\d+(?:\\.\\d+)?)(?:₽| تومان),\\ но\\ ничего\\ не\\ покупал!',
         'ADMIN_WITHDRAWAL_DETAIL_NO_PURCHASES',
         '🔴 Пополнил {v0}₽, но ничего не покупал!',
     ),
     (
-        '🟠\\ Пополнил\\ (?P<v0>-?\\d+(?:\\.\\d+)?)₽,\\ потратил\\ только\\ (?P<v1>-?\\d+(?:\\.\\d+)?)₽',
+        '🟠\\ Пополнил\\ (?P<v0>-?\\d+(?:\\.\\d+)?)(?:₽| تومان),\\ потратил\\ только\\ (?P<v1>-?\\d+(?:\\.\\d+)?)(?:₽| تومان)',
         'ADMIN_WITHDRAWAL_DETAIL_LOW_SPENDING',
         '🟠 Пополнил {v0}₽, потратил только {v1}₽',
     ),
     ('(?P<v0>-?\\d+(?:\\.\\d+)?)\\ пополнений/мес', 'ADMIN_WITHDRAWAL_DETAIL_TOPUP_COUNT', '{v0} пополнений/мес'),
-    ('сумма\\ (?P<v0>-?\\d+(?:\\.\\d+)?)₽', 'ADMIN_WITHDRAWAL_DETAIL_TOPUP_AMOUNT', 'сумма {v0}₽'),
+    ('сумма\\ (?P<v0>-?\\d+(?:\\.\\d+)?)(?:₽| تومان)', 'ADMIN_WITHDRAWAL_DETAIL_TOPUP_AMOUNT', 'сумма {v0}₽'),
     (
         '⚠️\\ Подозрительная\\ активность\\ у\\ (?P<v0>-?\\d+(?:\\.\\d+)?)\\ реферала\\(ов\\)',
         'ADMIN_WITHDRAWAL_DETAIL_SUSPICIOUS',
         '⚠️ Подозрительная активность у {v0} реферала(ов)',
     ),
     (
-        '⚠️\\ (?P<v0>-?\\d+(?:\\.\\d+)?)\\ начислений\\ за\\ неделю\\ \\((?P<v1>-?\\d+(?:\\.\\d+)?)₽\\)',
+        '⚠️\\ (?P<v0>-?\\d+(?:\\.\\d+)?)\\ начислений\\ за\\ неделю\\ \\((?P<v1>-?\\d+(?:\\.\\d+)?)(?:₽| تومان)\\)',
         'ADMIN_WITHDRAWAL_DETAIL_RECENT',
         '⚠️ {v0} начислений за неделю ({v1}₽)',
     ),
@@ -81,7 +83,10 @@ def localize_withdrawal_detail(value: str, language: str = 'ru') -> str:
         return texts.t(key, value)
     for pattern, key, default in _WITHDRAWAL_DETAIL_PATTERNS:
         if match := re.fullmatch(pattern, value):
-            return texts.t(key, default).format(**match.groupdict())
+            values = match.groupdict()
+            if language.split('-')[0].lower() == 'fa' and key == 'ADMIN_WITHDRAWAL_DETAIL_INSUFFICIENT':
+                values['v0'] = format_toman_number(int(Decimal(values['v0']) * 100))
+            return texts.t(key, default).format(**values)
     return value
 
 
@@ -271,14 +276,14 @@ class ReferralWithdrawalService:
         return result.scalar_one_or_none()
 
     async def can_request_withdrawal(
-        self, db: AsyncSession, user_id: int, *, stats: dict | None = None
+        self, db: AsyncSession, user_id: int, *, stats: dict | None = None, language: str = 'fa'
     ) -> tuple[bool, str, dict]:
         """
         Проверяет, может ли пользователь запросить вывод.
         Возвращает (can_request, reason, stats).
         Принимает предвычисленные stats для избежания повторного запроса.
         """
-        texts = get_texts()
+        texts = get_texts(language)
 
         if not settings.is_referral_withdrawal_enabled():
             return (
@@ -304,7 +309,7 @@ class ReferralWithdrawalService:
         min_amount = settings.REFERRAL_WITHDRAWAL_MIN_AMOUNT_KOPEKS
 
         if available < min_amount:
-            return False, texts.t('REFERRAL_WITHDRAWAL_MIN_AMOUNT_CHECK', 'Минимальная сумма вывода: {min_amount} تومان. Доступно: {available} تومان').format(min_amount=f'{min_amount / 100:.0f}', available=f'{available / 100:.0f}'), stats
+            return False, texts.t('REFERRAL_WITHDRAWAL_MIN_AMOUNT_CHECK', 'Минимальная сумма вывода: {min_amount} تومان. Доступно: {available} تومان').format(min_amount=format_toman_number(min_amount), available=format_toman_number(available)), stats
 
         # Проверяем cooldown (пропускаем в тестовом режиме)
         last_request = await self.get_last_withdrawal_request(db, user_id)
@@ -316,7 +321,7 @@ class ReferralWithdrawalService:
 
                 if datetime.now(UTC) < cooldown_end:
                     days_left = (cooldown_end - datetime.now(UTC)).days + 1
-                    return False, texts.t('REFERRAL_WITHDRAWAL_COOLDOWN', 'Следующий запрос на вывод будет доступен через {days} дн.').format(days=days_left), stats
+                    return False, texts.t('REFERRAL_WITHDRAWAL_COOLDOWN_REMAINING', 'Следующий запрос на вывод будет доступен через {days} дн.').format(days=days_left), stats
 
             # Проверяем, нет ли активной заявки
             if last_request.status == WithdrawalRequestStatus.PENDING.value:
@@ -347,14 +352,14 @@ class ReferralWithdrawalService:
             analysis['risk_score'] += 40
             analysis['flags'].append(
                 texts.t('REFERRAL_WITHDRAWAL_FLAG_NO_PURCHASE', '🔴 Пополнил {amount} تومان, но ничего не покупал!').format(
-                    amount=f'{own_deposits / 100:.0f}'
+                    amount=str(Decimal(own_deposits) / 100)
                 )
             )
         elif own_deposits > spending * ratio_threshold and spending > 0:
             analysis['risk_score'] += 25
             analysis['flags'].append(
                 texts.t('REFERRAL_WITHDRAWAL_FLAG_LOW_SPENDING', '🟠 Пополнил {deposits} تومان, потратил только {spent} تومان').format(
-                    deposits=f'{own_deposits / 100:.0f}', spent=f'{spending / 100:.0f}'
+                    deposits=str(Decimal(own_deposits) / 100), spent=str(Decimal(spending) / 100)
                 )
             )
 
@@ -416,7 +421,7 @@ class ReferralWithdrawalService:
                     analysis['risk_score'] += 10
                     suspicious_flags.append(
                         texts.t('REFERRAL_WITHDRAWAL_FLAG_LARGE_AMOUNT', 'сумма {amount} تومان').format(
-                            amount=f'{deposit_total / 100:.0f}'
+                            amount=str(Decimal(deposit_total) / 100)
                         )
                     )
 
@@ -497,7 +502,7 @@ class ReferralWithdrawalService:
             analysis['risk_score'] += 15
             analysis['flags'].append(
                 texts.t('REFERRAL_WITHDRAWAL_FLAG_RECENT_EARNINGS', '⚠️ {count} начислений за неделю ({amount} تومان)').format(
-                    count=recent_count, amount=f'{recent_amount / 100:.0f}'
+                    count=recent_count, amount=str(Decimal(recent_amount) / 100)
                 )
             )
 
@@ -536,18 +541,18 @@ class ReferralWithdrawalService:
     # ==================== СОЗДАНИЕ И УПРАВЛЕНИЕ ЗАЯВКАМИ ====================
 
     async def create_withdrawal_request(
-        self, db: AsyncSession, user_id: int, amount_kopeks: int, payment_details: str
+        self, db: AsyncSession, user_id: int, amount_kopeks: int, payment_details: str, *, language: str = 'fa'
     ) -> tuple[WithdrawalRequest | None, str]:
         """
         Создаёт заявку на вывод с анализом на отмывание.
         Возвращает (request, error_message).
         """
-        texts = get_texts()
+        texts = get_texts(language)
         # Блокируем строку пользователя для предотвращения параллельного создания заявок
         await db.execute(select(User).where(User.id == user_id).with_for_update())
 
         # Проверяем возможность вывода (stats возвращаются для переиспользования)
-        can_request, reason, stats = await self.can_request_withdrawal(db, user_id)
+        can_request, reason, stats = await self.can_request_withdrawal(db, user_id, language=language)
         if not can_request:
             return None, reason
 
@@ -557,13 +562,13 @@ class ReferralWithdrawalService:
         available = _to_int(stats.get('available_total'))
 
         if amount_kopeks > available:
-            return None, texts.t('REFERRAL_WITHDRAWAL_NOT_ENOUGH', 'Недостаточно средств. Доступно: {amount} تومان').format(amount=f'{available / 100:.0f}')
+            return None, texts.t('REFERRAL_WITHDRAWAL_NOT_ENOUGH', 'Недостаточно средств. Доступно: {amount} تومان').format(amount=format_toman_number(available))
 
         # В режиме "только реф. баланс" проверяем реф. баланс
         if settings.REFERRAL_WITHDRAWAL_ONLY_REFERRAL_BALANCE:
             available_referral = _to_int(stats.get('available_referral'))
             if amount_kopeks > available_referral:
-                return None, texts.t('REFERRAL_WITHDRAWAL_NOT_ENOUGH_REF', 'Недостаточно реферального баланса. Доступно: {amount} تومان').format(amount=f'{available_referral / 100:.0f}')
+                return None, texts.t('REFERRAL_WITHDRAWAL_NOT_ENOUGH_REF', 'Недостаточно реферального баланса. Доступно: {amount} تومان').format(amount=format_toman_number(available_referral))
 
         # Анализируем на отмывание
         analysis = await self.analyze_for_money_laundering(db, user_id)
@@ -624,7 +629,7 @@ class ReferralWithdrawalService:
 
         # Списываем с баланса
         if user.balance_kopeks < request.amount_kopeks:
-            return False, f'Недостаточно средств на балансе. Баланс: {user.balance_kopeks / 100:.0f}₽'
+            return False, f'Недостаточно средств на балансе. Баланс: {Decimal(user.balance_kopeks) / 100:f}₽'
 
         user.balance_kopeks -= request.amount_kopeks
 
@@ -746,6 +751,11 @@ class ReferralWithdrawalService:
             analysis = {}
 
         risk_emoji = {'low': '🟢', 'medium': '🟡', 'high': '🟠', 'critical': '🔴'}
+        is_persian = (language or 'fa').split('-')[0].lower() == 'fa'
+
+        def display_amount(value):
+            minor_units = _to_int(value)
+            return format_toman_number(minor_units) if is_persian else minor_units / 100
 
         text = (
             get_texts(language)
@@ -779,22 +789,22 @@ class ReferralWithdrawalService:
             text += (
                 get_texts(language)
                 .t('ADMIN_WITHDRAWAL_UI_003', '• Заработано с рефералов: {v0:.0f}₽\n')
-                .format(v0=_to_int(bs.get('total_earned')) / 100)
+                .format(v0=display_amount(bs.get('total_earned')))
             )
             text += (
                 get_texts(language)
                 .t('ADMIN_WITHDRAWAL_UI_004', '• Собственные пополнения: {v0:.0f}₽\n')
-                .format(v0=_to_int(bs.get('own_deposits')) / 100)
+                .format(v0=display_amount(bs.get('own_deposits')))
             )
             text += (
                 get_texts(language)
                 .t('ADMIN_WITHDRAWAL_UI_005', '• Потрачено: {v0:.0f}₽\n')
-                .format(v0=_to_int(bs.get('spending')) / 100)
+                .format(v0=display_amount(bs.get('spending')))
             )
             text += (
                 get_texts(language)
                 .t('ADMIN_WITHDRAWAL_UI_006', '• Уже выведено: {v0:.0f}₽\n')
-                .format(v0=_to_int(bs.get('withdrawn')) / 100)
+                .format(v0=display_amount(bs.get('withdrawn')))
             )
 
         # Статистика по рефералам
@@ -814,7 +824,7 @@ class ReferralWithdrawalService:
             text += (
                 get_texts(language)
                 .t('ADMIN_WITHDRAWAL_UI_010', '• Всего пополнений: {v0} ({v1:.0f}₽)\n')
-                .format(v0=rd['total_deposits'], v1=_to_int(rd.get('total_amount')) / 100)
+                .format(v0=rd['total_deposits'], v1=display_amount(rd.get('total_amount')))
             )
 
         # Подозрительные рефералы
@@ -824,7 +834,7 @@ class ReferralWithdrawalService:
                 text += (
                     get_texts(language)
                     .t('ADMIN_WITHDRAWAL_UI_013', '• {v0}: {v1} поп., {v2:.0f}₽\n')
-                    .format(v0=html.escape(sr['name']), v1=sr['deposits_count'], v2=_to_int(sr.get('deposits_total')) / 100)
+                    .format(v0=html.escape(sr['name']), v1=sr['deposits_count'], v2=display_amount(sr.get('deposits_total')))
                 )
                 text += (
                     get_texts(language)
@@ -845,7 +855,7 @@ class ReferralWithdrawalService:
                 text += (
                     get_texts(language)
                     .t('ADMIN_WITHDRAWAL_UI_018', '• {v0}: {v1} шт. ({v2:.0f}₽)\n')
-                    .format(v0=name, v1=data['count'], v2=_to_int(data.get('total')) / 100)
+                    .format(v0=name, v1=data['count'], v2=display_amount(data.get('total')))
                 )
 
         return text

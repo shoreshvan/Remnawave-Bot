@@ -85,14 +85,14 @@ async def _render(callback: types.CallbackQuery, db: AsyncSession, db_user: User
     """
     from app.services.referral_reward_service import describe_reward_choice_sides
 
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     kind_choice = settings.is_referral_reward_kind_choice_enabled()
     target_choice = settings.is_referral_days_target_choice_enabled()
     # Не выбиравший получает деньги — так же, как их выдаст расчёт. Показать
     # «ничего не выбрано» значило бы разойтись с начислением.
     current_kind = normalize_reward_preference(db_user.referral_reward_preference) or REWARD_PREFERENCE_MONEY
 
-    choice_money, choice_days = await describe_reward_choice_sides(db, db_user, language=db_user.language)
+    choice_money, choice_days = await describe_reward_choice_sides(db, db_user, language=texts.language)
     side_labels = {REWARD_PREFERENCE_MONEY: choice_money, REWARD_PREFERENCE_DAYS: choice_days}
 
     lines = [
@@ -180,14 +180,14 @@ async def show_reward_settings(callback: types.CallbackQuery, db_user: User, db:
 async def set_reward_preference(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
     """Сохранить, что получать. Неразрешённая настройка не сохраняется вовсе."""
     if not settings.is_referral_reward_kind_choice_enabled():
-        await callback.answer(get_texts(db_user.language).ERROR, show_alert=True)
+        await callback.answer(get_texts(db_user.language or 'fa').ERROR, show_alert=True)
         return
 
     # Неизвестное значение не сохраняется вовсе: молча переключить человека на
     # другой вид награды из-за мусора в callback'е нельзя.
     chosen = normalize_reward_preference(callback.data.split(':', 1)[1])
     if chosen is None:
-        await callback.answer(get_texts(db_user.language).ERROR, show_alert=True)
+        await callback.answer(get_texts(db_user.language or 'fa').ERROR, show_alert=True)
         return
 
     db_user.referral_reward_preference = chosen
@@ -198,7 +198,7 @@ async def set_reward_preference(callback: types.CallbackQuery, db_user: User, db
         user_id=db_user.id,
         preference=db_user.referral_reward_preference,
     )
-    await callback.answer(get_texts(db_user.language).t('REFERRAL_SETTINGS_SAVED', '✅ Сохранено'))
+    await callback.answer(get_texts(db_user.language or 'fa').t('REFERRAL_SETTINGS_SAVED', '✅ Сохранено'))
     await _render(callback, db, db_user)
 
 
@@ -210,7 +210,7 @@ async def set_days_target(callback: types.CallbackQuery, db_user: User, db: Asyn
     чужой идентификатор был бы тихой попыткой увести награду, и место ей не в БД.
     """
     if not settings.is_referral_days_target_choice_enabled():
-        await callback.answer(get_texts(db_user.language).ERROR, show_alert=True)
+        await callback.answer(get_texts(db_user.language or 'fa').ERROR, show_alert=True)
         return
 
     raw = callback.data.split(':', 1)[1]
@@ -220,7 +220,7 @@ async def set_days_target(callback: types.CallbackQuery, db_user: User, db: Asyn
         allowed = {sub.id for sub in await _user_subscriptions(db, db_user)}
         chosen = int(raw)
         if chosen not in allowed:
-            await callback.answer(get_texts(db_user.language).ERROR, show_alert=True)
+            await callback.answer(get_texts(db_user.language or 'fa').ERROR, show_alert=True)
             return
         db_user.referral_days_subscription_id = chosen
 
@@ -230,7 +230,7 @@ async def set_days_target(callback: types.CallbackQuery, db_user: User, db: Asyn
         user_id=db_user.id,
         subscription_id=db_user.referral_days_subscription_id,
     )
-    await callback.answer(get_texts(db_user.language).t('REFERRAL_SETTINGS_SAVED', '✅ Сохранено'))
+    await callback.answer(get_texts(db_user.language or 'fa').t('REFERRAL_SETTINGS_SAVED', '✅ Сохранено'))
     await _render(callback, db, db_user)
 
 

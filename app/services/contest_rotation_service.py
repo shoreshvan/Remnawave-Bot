@@ -19,6 +19,7 @@ from app.database.crud.contest import (
 from app.database.database import AsyncSessionLocal
 from app.database.models import ContestTemplate, SubscriptionStatus, User
 from app.localization.texts import get_texts
+from app.services.contests.display import contest_display_name
 from app.services.contests.enums import GameType, PrizeType
 from app.services.contests.games import get_game_strategy
 
@@ -274,14 +275,18 @@ class ContestRotationService:
             if prize_type == PrizeType.DAYS.value:
                 prize_display = f'{prize_value} {texts.t("DAYS", "дн. подписки")}'
             elif prize_type == PrizeType.BALANCE.value:
-                prize_display = texts.t('CONTEST_PRIZE_KOPEKS', '{value} коп.').format(value=prize_value)
+                prize_display = (
+                    texts.format_price(int(prize_value), round_kopeks=False)
+                    if language == 'fa' and prize_value.isdigit()
+                    else texts.t('CONTEST_PRIZE_KOPEKS', '{value} коп.').format(value=prize_value)
+                )
             elif prize_type == PrizeType.CUSTOM.value:
                 prize_display = prize_value
             else:
                 prize_display = prize_value
 
             return (
-                f'🎲 {texts.t("CONTEST_START_ANNOUNCEMENT", "Стартует игра")}: <b>{html.escape(tpl.name)}</b>\n'
+                f'🎲 {texts.t("CONTEST_START_ANNOUNCEMENT", "Стартует игра")}: <b>{html.escape(contest_display_name(tpl, language))}</b>\n'
                 f'{texts.t("CONTEST_PRIZE", "Приз")}: {prize_display} • {texts.t("CONTEST_WINNERS", "Победителей")}: {tpl.max_winners}\n'
                 f'{texts.t("CONTEST_ATTEMPTS", "Попыток/польз")}: {tpl.attempts_per_user}\n\n'
                 f'{texts.t("CONTEST_ELIGIBILITY", "Участвовать могут только с активной или триальной подпиской")}.\n'
@@ -368,7 +373,7 @@ class ContestRotationService:
 
                     if not is_promo_offers_enabled(u):
                         return
-                    language = getattr(u, 'language', None) or settings.DEFAULT_LANGUAGE
+                    language = getattr(u, 'language', None) or 'fa'
                     texts = get_texts(language)
                     keyboard = InlineKeyboardMarkup(
                         inline_keyboard=[

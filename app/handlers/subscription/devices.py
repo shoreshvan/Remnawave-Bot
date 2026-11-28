@@ -178,7 +178,7 @@ async def get_current_devices_count(db_user: User, subscription=None) -> str:
 async def handle_change_devices(
     callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext = None
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts((db_user.language or 'fa'))
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     if subscription is None:
         return
@@ -277,7 +277,7 @@ async def handle_change_devices(
         prompt_text,
         reply_markup=get_change_devices_keyboard(
             current_devices,
-            db_user.language,
+            (db_user.language or 'fa'),
             subscription.end_date,
             devices_discount_percent,
             tariff=tariff,
@@ -291,7 +291,7 @@ async def handle_change_devices(
 async def confirm_change_devices(
     callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext = None
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts((db_user.language or 'fa'))
     try:
         new_devices_count = int(callback.data.split('_')[2])
     except (ValueError, IndexError):
@@ -462,7 +462,7 @@ async def confirm_change_devices(
             await callback.message.answer(
                 message_text,
                 reply_markup=get_insufficient_balance_keyboard(
-                    db_user.language,
+                    (db_user.language or 'fa'),
                     amount_kopeks=missing_kopeks,
                     has_saved_cart=True,
                 ),
@@ -551,7 +551,7 @@ async def confirm_change_devices(
         reply_markup=get_confirm_change_devices_keyboard(
             new_devices_count,
             price,
-            db_user.language,
+            (db_user.language or 'fa'),
             back_callback=f'sm:{sub_id}' if settings.is_multi_tariff_enabled() and sub_id else 'subscription_settings',
         ),
     )
@@ -563,7 +563,7 @@ async def execute_change_devices(
     callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext = None
 ):
     callback_parts = callback.data.split('_')
-    texts = get_texts(db_user.language)
+    texts = get_texts((db_user.language or 'fa'))
     try:
         new_devices_count = int(callback_parts[3])
     except (ValueError, IndexError):
@@ -883,7 +883,7 @@ async def execute_change_devices(
                 'ℹ️ Возврат средств не производится',
             )
 
-        await callback.message.edit_text(success_text, reply_markup=get_back_keyboard(db_user.language))
+        await callback.message.edit_text(success_text, reply_markup=get_back_keyboard((db_user.language or 'fa')))
 
         logger.info(
             '✅ Пользователь изменил количество устройств с на доплата: ₽',
@@ -895,7 +895,7 @@ async def execute_change_devices(
 
     except Exception as e:
         logger.error('Ошибка изменения количества устройств', error=e)
-        await callback.message.edit_text(texts.ERROR, reply_markup=get_back_keyboard(db_user.language))
+        await callback.message.edit_text(texts.ERROR, reply_markup=get_back_keyboard((db_user.language or 'fa')))
 
     await callback.answer()
 
@@ -903,7 +903,7 @@ async def execute_change_devices(
 async def handle_device_management(
     callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext = None
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts((db_user.language or 'fa'))
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     if subscription is None:
         return
@@ -938,7 +938,7 @@ async def handle_device_management(
                 if total_devices == 0:
                     await callback.message.edit_text(
                         texts.t('DEVICE_NONE_CONNECTED', 'ℹ️ У вас нет подключенных устройств'),
-                        reply_markup=get_back_keyboard(db_user.language),
+                        reply_markup=get_back_keyboard((db_user.language or 'fa')),
                     )
                     await callback.answer()
                     return
@@ -987,7 +987,7 @@ async def _enrich_devices_with_aliases(devices_list: list[dict], user_id: int) -
 async def show_devices_page(
     callback: types.CallbackQuery, db_user: User, devices_list: list[dict], page: int = 1, sub_id: int | None = None
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts((db_user.language or 'fa'))
     devices_per_page = 5
 
     # Все вызовы рендера проходят через show_devices_page, поэтому единое место
@@ -1045,7 +1045,7 @@ async def show_devices_page(
         reply_markup=get_devices_management_keyboard(
             pagination.items,
             pagination,
-            db_user.language,
+            (db_user.language or 'fa'),
             back_callback=f'sm:{sub_id}' if settings.is_multi_tariff_enabled() and sub_id else 'subscription_settings',
         ),
     )
@@ -1053,7 +1053,7 @@ async def show_devices_page(
 
 async def handle_devices_page(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext = None):
     page = int(callback.data.split('_')[2])
-    texts = get_texts(db_user.language)
+    texts = get_texts((db_user.language or 'fa'))
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     panel_user_id = _get_panel_user_id(subscription, db_user) if subscription else db_user.remnawave_id
 
@@ -1088,7 +1088,7 @@ async def start_device_rename(callback: types.CallbackQuery, db_user: User, db: 
     Stores hwid/page/sub_id in FSM state so the text-handler can finalize and
     re-render the same listing page.
     """
-    texts = get_texts(db_user.language)
+    texts = get_texts((db_user.language or 'fa'))
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     panel_user_id = _get_panel_user_id(subscription, db_user) if subscription else db_user.remnawave_id
     if not panel_user_id:
@@ -1187,7 +1187,7 @@ async def process_device_rename(message: types.Message, db_user: User, db: Async
 
     State carries hwid + the listing page so we can re-render after save.
     """
-    texts = get_texts(db_user.language)
+    texts = get_texts((db_user.language or 'fa'))
     data = await state.get_data() if state else {}
     hwid = data.get('rename_hwid')
     page = int(data.get('rename_page') or 1)
@@ -1259,7 +1259,7 @@ async def process_device_rename(message: types.Message, db_user: User, db: Async
         await message.answer(
             texts.t('DEVICE_RENAME_OPEN_LIST', '📱 Откройте список устройств, чтобы продолжить'),
             reply_markup=get_devices_management_keyboard(
-                pagination.items, pagination, db_user.language, back_callback=back_cb
+                pagination.items, pagination, (db_user.language or 'fa'), back_callback=back_cb
             ),
         )
     except Exception as exc:
@@ -1274,7 +1274,7 @@ async def cancel_device_rename(
     Сбрасывает FSM-состояние и переоткрывает список устройств на той странице,
     с которой пользователь зашёл, чтобы он не остался в тупике без кнопки «назад».
     """
-    texts = get_texts(db_user.language)
+    texts = get_texts((db_user.language or 'fa'))
     data = await state.get_data() if state else {}
     page = int(data.get('rename_page') or 1)
     sub_id = data.get('rename_sub_id')
@@ -1302,7 +1302,7 @@ async def cancel_device_rename(
     # Fallback: список не достали — хотя бы внятно сообщаем и не оставляем пустоту.
     await callback.message.edit_text(
         texts.t('DEVICE_RENAME_CANCELLED', '✖️ Переименование отменено'),
-        reply_markup=get_back_keyboard(db_user.language),
+        reply_markup=get_back_keyboard((db_user.language or 'fa')),
     )
     await callback.answer()
 
@@ -1310,7 +1310,7 @@ async def cancel_device_rename(
 async def handle_single_device_reset(
     callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext = None
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts((db_user.language or 'fa'))
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     panel_user_id = _get_panel_user_id(subscription, db_user) if subscription else db_user.remnawave_id
     try:
@@ -1393,7 +1393,7 @@ async def handle_single_device_reset(
                                         'DEVICE_RESET_ALL_DONE',
                                         'ℹ️ Все устройства сброшены',
                                     ),
-                                    reply_markup=get_back_keyboard(db_user.language),
+                                    reply_markup=get_back_keyboard((db_user.language or 'fa')),
                                 )
 
                         logger.info(
@@ -1431,7 +1431,7 @@ async def handle_single_device_reset(
 async def handle_all_devices_reset_from_management(
     callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext = None
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts((db_user.language or 'fa'))
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     panel_user_id = _get_panel_user_id(subscription, db_user) if subscription else db_user.remnawave_id
 
@@ -1500,7 +1500,7 @@ async def handle_all_devices_reset_from_management(
                                 "💡 Используйте ссылку из раздела 'Моя подписка' для повторного подключения"
                             ),
                         ).format(count=success_count),
-                        reply_markup=get_back_keyboard(db_user.language),
+                        reply_markup=get_back_keyboard((db_user.language or 'fa')),
                         parse_mode='HTML',
                     )
                     logger.info(
@@ -1519,7 +1519,7 @@ async def handle_all_devices_reset_from_management(
                                 'Попробуйте еще раз или обратитесь в поддержку.'
                             ),
                         ).format(success=success_count, failed=failed_count),
-                        reply_markup=get_back_keyboard(db_user.language),
+                        reply_markup=get_back_keyboard((db_user.language or 'fa')),
                         parse_mode='HTML',
                     )
                     logger.warning(
@@ -1538,7 +1538,7 @@ async def handle_all_devices_reset_from_management(
                             'Всего устройств: {total}'
                         ),
                     ).format(total=len(devices_list)),
-                    reply_markup=get_back_keyboard(db_user.language),
+                    reply_markup=get_back_keyboard((db_user.language or 'fa')),
                     parse_mode='HTML',
                 )
                 logger.error(
@@ -1547,14 +1547,14 @@ async def handle_all_devices_reset_from_management(
 
     except Exception as e:
         logger.error('Ошибка сброса всех устройств', error=e)
-        await callback.message.edit_text(texts.ERROR, reply_markup=get_back_keyboard(db_user.language))
+        await callback.message.edit_text(texts.ERROR, reply_markup=get_back_keyboard((db_user.language or 'fa')))
 
     await callback.answer()
 
 
 async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext = None):
     devices_count = int(callback.data.split('_')[2])
-    texts = get_texts(db_user.language)
+    texts = get_texts((db_user.language or 'fa'))
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     if subscription is None:
         return
@@ -1731,7 +1731,7 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
         await callback.message.edit_text(
             message_text,
             reply_markup=get_insufficient_balance_keyboard(
-                db_user.language,
+                (db_user.language or 'fa'),
                 resume_callback=resume_callback,
                 amount_kopeks=missing_kopeks,
                 has_saved_cart=True,
@@ -1844,7 +1844,7 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
                 percent=devices_discount_percent, amount=texts.format_price(total_discount)
             )
 
-        await callback.message.edit_text(success_text, reply_markup=get_back_keyboard(db_user.language))
+        await callback.message.edit_text(success_text, reply_markup=get_back_keyboard((db_user.language or 'fa')))
 
         logger.info(
             '✅ Пользователь добавил устройств за ₽',
@@ -1855,7 +1855,7 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
 
     except Exception as e:
         logger.error('Ошибка добавления устройств', error=e)
-        await callback.message.edit_text(texts.ERROR, reply_markup=get_back_keyboard(db_user.language))
+        await callback.message.edit_text(texts.ERROR, reply_markup=get_back_keyboard((db_user.language or 'fa')))
 
     await callback.answer()
 
@@ -1874,7 +1874,7 @@ async def confirm_reset_devices(
 
 async def handle_device_guide(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext = None):
     device_type = callback.data.split('_')[2]
-    texts = get_texts(db_user.language)
+    texts = get_texts((db_user.language or 'fa'))
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     if subscription is None:
         return
@@ -1887,7 +1887,7 @@ async def handle_device_guide(callback: types.CallbackQuery, db_user: User, db: 
         )
         return
 
-    apps = await get_apps_for_platform_async(device_type, db_user.language)
+    apps = await get_apps_for_platform_async(device_type, (db_user.language or 'fa'))
 
     hide_subscription_link = settings.should_hide_subscription_link()
 
@@ -1928,7 +1928,7 @@ async def handle_device_guide(callback: types.CallbackQuery, db_user: User, db: 
         texts.t(
             'SUBSCRIPTION_DEVICE_GUIDE_TITLE',
             '📱 <b>Настройка для {device_name}</b>',
-        ).format(device_name=html_mod.escape(get_device_name(device_type, db_user.language)))
+        ).format(device_name=html_mod.escape(get_device_name(device_type, (db_user.language or 'fa'))))
         + '\n\n'
         + link_section
         + texts.t(
@@ -1947,7 +1947,7 @@ async def handle_device_guide(callback: types.CallbackQuery, db_user: User, db: 
             'Нажмите кнопку "Другие приложения" ниже, чтобы выбрать приложение.',
         )
 
-    blocks_text = render_guide_blocks(featured_app.get('blocks', []), db_user.language)
+    blocks_text = render_guide_blocks(featured_app.get('blocks', []), (db_user.language or 'fa'))
     if blocks_text:
         guide_text += '\n\n' + blocks_text
 
@@ -1980,12 +1980,12 @@ async def handle_device_guide(callback: types.CallbackQuery, db_user: User, db: 
                 subscription_link,
                 featured_app,
                 device_type,
-                db_user.language,
+                (db_user.language or 'fa'),
                 has_other_apps=bool(other_apps),
                 sub_id=sub_id,
             ),
             subscription,
-            db_user.language,
+            (db_user.language or 'fa'),
         ),
         parse_mode='HTML',
     )
@@ -1994,9 +1994,9 @@ async def handle_device_guide(callback: types.CallbackQuery, db_user: User, db: 
 
 async def handle_app_selection(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
     device_type = callback.data.split('_')[2]
-    texts = get_texts(db_user.language)
+    texts = get_texts((db_user.language or 'fa'))
 
-    apps = await get_apps_for_platform_async(device_type, db_user.language)
+    apps = await get_apps_for_platform_async(device_type, (db_user.language or 'fa'))
 
     if not apps:
         await callback.answer(
@@ -2009,13 +2009,13 @@ async def handle_app_selection(callback: types.CallbackQuery, db_user: User, db:
         texts.t(
             'SUBSCRIPTION_APPS_TITLE',
             '📱 <b>Приложения для {device_name}</b>',
-        ).format(device_name=html_mod.escape(get_device_name(device_type, db_user.language)))
+        ).format(device_name=html_mod.escape(get_device_name(device_type, (db_user.language or 'fa'))))
         + '\n\n'
         + texts.t('SUBSCRIPTION_APPS_PROMPT', 'Выберите приложение для подключения:')
     )
 
     await callback.message.edit_text(
-        app_text, reply_markup=get_app_selection_keyboard(device_type, apps, db_user.language), parse_mode='HTML'
+        app_text, reply_markup=get_app_selection_keyboard(device_type, apps, (db_user.language or 'fa')), parse_mode='HTML'
     )
     await callback.answer()
 
@@ -2028,7 +2028,7 @@ async def handle_specific_app_guide(
         await callback.answer('Invalid callback data', show_alert=True)
         return
     _, device_type, app_id = parts
-    texts = get_texts(db_user.language)
+    texts = get_texts((db_user.language or 'fa'))
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     if subscription is None:
         return
@@ -2042,7 +2042,7 @@ async def handle_specific_app_guide(
         )
         return
 
-    apps = await get_apps_for_platform_async(device_type, db_user.language)
+    apps = await get_apps_for_platform_async(device_type, (db_user.language or 'fa'))
     app = next((a for a in apps if a.get('id') == app_id), None) if apps else None
 
     if not app:
@@ -2076,13 +2076,13 @@ async def handle_specific_app_guide(
             '📱 <b>{app_name} - {device_name}</b>',
         ).format(
             app_name=html_mod.escape(app.get('name', '')),
-            device_name=html_mod.escape(get_device_name(device_type, db_user.language)),
+            device_name=html_mod.escape(get_device_name(device_type, (db_user.language or 'fa'))),
         )
         + '\n\n'
         + link_section
     )
 
-    blocks_text = render_guide_blocks(app.get('blocks', []), db_user.language)
+    blocks_text = render_guide_blocks(app.get('blocks', []), (db_user.language or 'fa'))
     if blocks_text:
         guide_text += blocks_text + '\n\n'
 
@@ -2093,11 +2093,11 @@ async def handle_specific_app_guide(
                 subscription_link,
                 app,
                 device_type,
-                db_user.language,
+                (db_user.language or 'fa'),
                 sub_id=sub_id,
             ),
             subscription,
-            db_user.language,
+            (db_user.language or 'fa'),
         ),
         parse_mode='HTML',
     )
@@ -2114,7 +2114,7 @@ async def show_device_connection_help(
 
     if not subscription_link:
         await callback.answer(
-            get_texts(getattr(db_user, 'language', None)).t(
+            get_texts(getattr(db_user, 'language', None) or 'fa').t(
                 'SUBSCRIPTION_UI_LINK_UNAVAILABLE', '❌ Ссылка подписки недоступна'
             ),
             show_alert=True,
@@ -2122,14 +2122,14 @@ async def show_device_connection_help(
         return
 
     if settings.should_hide_subscription_link():
-        texts = get_texts(db_user.language)
+        texts = get_texts((db_user.language or 'fa'))
         help_text = texts.t(
             'SUBSCRIPTION_LINK_HIDDEN_NOTICE',
             'ℹ️ Ссылка подписки доступна по кнопкам ниже или в разделе "Моя подписка".',
         )
     else:
         help_text = (
-            get_texts(getattr(db_user, 'language', None))
+            get_texts(getattr(db_user, 'language', None) or 'fa')
             .t(
                 'SUBSCRIPTION_UI_DEVICE_RECONNECT_HELP',
                 '\n📱 <b>Как подключить устройство заново</b>\n\nПосле сброса устройства вам нужно:\n\n<b>1. Получить ссылку подписки:</b>\n📋 Скопируйте ссылку ниже или найдите её в разделе "Моя подписка"\n\n<b>2. Настроить VPN приложение:</b>\n• Откройте ваше VPN приложение\n• Найдите функцию "Добавить подписку" или "Import"\n• Вставьте скопированную ссылку\n\n<b>3. Подключиться:</b>\n• Выберите сервер\n• Нажмите "Подключить"\n\n<b>🔗 Ваша ссылка подписки:</b>\n<code>{link}</code>\n\n💡 <b>Совет:</b> Сохраните эту ссылку - она понадобится для подключения новых устройств\n',
@@ -2140,7 +2140,7 @@ async def show_device_connection_help(
     await callback.message.edit_text(
         help_text,
         reply_markup=add_subscription_mirror_selector(
-            get_device_management_help_keyboard(db_user.language), subscription, db_user.language
+            get_device_management_help_keyboard((db_user.language or 'fa')), subscription, (db_user.language or 'fa')
         ),
         parse_mode='HTML',
     )

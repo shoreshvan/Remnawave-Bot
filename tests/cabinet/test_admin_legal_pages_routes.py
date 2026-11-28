@@ -52,7 +52,7 @@ async def test_set_display_mode_env_locked_conflict(monkeypatch):
         await admin_legal_pages._set_display_mode(db, 'privacy-policy', 'web')
 
     assert exc_info.value.status_code == 409
-    assert exc_info.value.detail == 'display_mode is locked by environment variable'
+    assert 'تنظیمات محیط' in exc_info.value.detail
     service.set_value.assert_not_awaited()
     db.commit.assert_not_awaited()
 
@@ -81,4 +81,4 @@ def test_require_language_rejects_unknown(monkeypatch):
     with pytest.raises(HTTPException) as exc_info:
         admin_legal_pages._require_language('xx')
     assert exc_info.value.status_code == 422
-    assert exc_info.value.detail == 'Unsupported language: xx'
+    assert 'xx' in exc_info.value.detail and 'پشتیبانی' in exc_info.value.detail

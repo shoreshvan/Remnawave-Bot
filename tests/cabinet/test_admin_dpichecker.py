@@ -419,3 +419,18 @@ def test_monitor_notify_only_dm_or_group():
     assert MonitorCreate(**base, notify='group').notify == 'group'
     with pytest.raises(ValidationError):
         MonitorCreate(**base, notify='email')
+
+@pytest.mark.parametrize(
+    ('exc', 'expected'),
+    [
+        (DpiCheckerAPIError(code='insufficient_balance', message='секрет', status=402), 'موجودی'),
+        (DpiCheckerAPIError(code='unknown_provider_error', message='секрет', status=400), 'درخواست'),
+        (LaunchRefused(code='not_resubmittable', message='русский', status=409, rejected=[]), 'پایان'),
+        (PanelTargetError('Не выбрана подписка'), 'اشتراک'),
+        (ValueError('Для VPN нужны ключи'), 'کلید'),
+    ],
+)
+def test_dpichecker_errors_are_persian_without_provider_prose(exc, expected):
+    detail = admin_dpichecker._http(exc).detail
+    assert expected in detail
+    assert 'секрет' not in detail and 'русский' not in detail

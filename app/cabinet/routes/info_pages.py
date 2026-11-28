@@ -30,7 +30,7 @@ async def list_active_info_pages(
         logger.exception('Failed to list active info pages')
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=get_texts().t('CABINET_INFO_PAGES_LOAD_FAILED', 'Failed to load info pages'),
+            detail=get_texts('fa').t('CABINET_INFO_PAGES_LOAD_FAILED', 'Failed to load info pages'),
         )
 
 
@@ -49,7 +49,7 @@ async def get_info_page_tab_replacements(
         logger.exception('Failed to get tab replacements')
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=get_texts().t('CABINET_INFO_PAGES_TAB_REPLACEMENTS_LOAD_FAILED', 'Failed to load tab replacements'),
+            detail=get_texts('fa').t('CABINET_INFO_PAGES_TAB_REPLACEMENTS_LOAD_FAILED', 'Failed to load tab replacements'),
         )
 
 
@@ -64,7 +64,7 @@ async def get_info_page_by_slug_public(
     if not page or not page.is_active or not is_visible_in_web(page.display_mode):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=get_texts().t('CABINET_INFO_PAGES_NOT_FOUND', 'Info page not found'),
+            detail=get_texts('fa').t('CABINET_INFO_PAGES_NOT_FOUND', 'Info page not found'),
         )
 
     return InfoPageResponse.model_validate(page)

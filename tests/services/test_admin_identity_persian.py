@@ -68,6 +68,24 @@ async def test_withdrawal_reminder_identity_and_username(persian, monkeypatch, h
 
 
 @pytest.mark.asyncio
+async def test_withdrawal_notifications_preserve_fraction(persian, monkeypatch):
+    service = AdminNotificationService(SimpleNamespace())
+    monkeypatch.setattr(service, '_is_enabled', lambda: True)
+    monkeypatch.setattr(service, '_notification_texts', AsyncMock(return_value=persian))
+    monkeypatch.setattr(service, 'resolve_recipient_role', lambda: 'admin')
+    send = AsyncMock(return_value=True)
+    monkeypatch.setattr(service, '_send_message', send)
+    user = SimpleNamespace(id=7, username=None, telegram_id=1, first_name='کاربر', balance_kopeks=100025)
+    assert await service.send_withdrawal_request_notification(user, 200050, 'wallet', request_id=11)
+    text = send.await_args.args[0]
+    assert persian.format_price(200050, round_kopeks=False) in text
+    assert persian.format_price(100025, round_kopeks=False) in text
+    request = SimpleNamespace(id=11, user_id=7, user=user, amount_kopeks=200050)
+    assert await service.send_withdrawal_pending_reminder(request, 90)
+    assert persian.format_price(200050, round_kopeks=False) in send.await_args.args[0]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('exists', [False, True])
 async def test_missing_referrer_uses_persian_id(persian, monkeypatch, exists):
     service = AdminNotificationService(SimpleNamespace())

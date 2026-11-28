@@ -110,10 +110,10 @@ async def _deliver(user: User, group: PromoGroup, total_spent_kopeks: int) -> No
     from app.localization.texts import get_texts
     from app.services.notification_delivery_service import notification_delivery_service
 
-    language = user.language or settings.DEFAULT_LANGUAGE
+    language = user.language or 'fa'
     texts = get_texts(language)
     discounts = collect_promo_group_discounts(group)
-    total_spent = settings.format_price(total_spent_kopeks)
+    total_spent = texts.format_price(total_spent_kopeks, round_kopeks=False) if language == 'fa' else settings.format_price(total_spent_kopeks)
     group_name = str(group.name or '')
 
     key = 'PROMO_GROUP_AUTO_ASSIGNED_NO_DISCOUNTS' if discounts.is_empty else 'PROMO_GROUP_AUTO_ASSIGNED'

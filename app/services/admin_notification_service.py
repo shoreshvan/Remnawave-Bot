@@ -2033,11 +2033,18 @@ class AdminNotificationService:
                     ),
                     'conflict': texts.t('ADMIN_NOTIFY_142', '⚠️ конфликт с панелью — доступ закрыт'),
                 }
-                outcome = outcomes.get(
-                    completion_reason or '',
-                    texts.t('ADMIN_NOTIFY_143', 'завершён ({v0})').format(v0=completion_reason or '?'),
-                )
-                error_line = f'\n❗ <code>{html.escape(last_error)}</code>' if last_error else ''
+                outcome = outcomes.get(completion_reason or '')
+                if outcome is None:
+                    outcome = (
+                        texts.t('ADMIN_GRACE_OUTCOME_UNKNOWN', '')
+                        if texts.language == 'fa'
+                        else texts.t('ADMIN_NOTIFY_143', 'завершён ({v0})').format(v0=completion_reason or '?')
+                    )
+                if last_error and texts.language == 'fa':
+                    logger.warning('Grace access ended with an error', subscription_id=subscription.id, error=last_error)
+                    error_line = '\n' + texts.t('ADMIN_GRACE_ERROR_CHECK_LOGS', '')
+                else:
+                    error_line = f'\n❗ <code>{html.escape(last_error)}</code>' if last_error else ''
                 message = texts.t(
                     'ADMIN_NOTIFY_092',
                     '🛟 <b>GRACE-ДОСТУП ЗАВЕРШЁН</b>\n\n👤 <b>Пользователь:</b> {v0}\n🆔 <b>{v1}:</b> {v2}\n📱 <b>Username:</b> {v3}\n\n📋 <b>Подписка:</b> {v4}\n⚠️ <b>Был выдан:</b> {v5}, до {v6}\n🏁 <b>Итог:</b> {v7}{v8}\n\n⏰ <i>{v9}</i>',
@@ -2799,10 +2806,10 @@ class AdminNotificationService:
                 [
                     '',
                     texts.t('ADMIN_NOTIFY_165', '💵 <b>Сумма: {v0}</b>').format(
-                        v0=settings.format_price(amount_kopeks)
+                        v0=settings.format_price(amount_kopeks, round_kopeks=False)
                     ),
                     texts.t('ADMIN_NOTIFY_051', '💰 Баланс: {v0}').format(
-                        v0=settings.format_price(user.balance_kopeks)
+                        v0=settings.format_price(user.balance_kopeks, round_kopeks=False)
                     ),
                 ]
             )
@@ -2883,7 +2890,7 @@ class AdminNotificationService:
             message_lines.extend(
                 [
                     texts.t('ADMIN_NOTIFY_166', '💵 <b>Сумма:</b> {v0}').format(
-                        v0=settings.format_price(request.amount_kopeks)
+                        v0=settings.format_price(request.amount_kopeks, round_kopeks=False)
                     ),
                     texts.t('ADMIN_NOTIFY_167', '⏱️ <b>Ожидает решения:</b> {v0}').format(
                         v0=_format_waiting(waited_minutes, texts=texts)

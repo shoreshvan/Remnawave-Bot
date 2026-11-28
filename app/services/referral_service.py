@@ -814,13 +814,19 @@ async def process_referral_registration(db: AsyncSession, new_user_id: int, refe
                 )
                 return True
 
-            inviter_notification = texts.t(
-                'REFERRAL_GIFT_UI_008',
-                '👥 <b>Новый реферал!</b>\n\nПо вашей ссылке зарегистрировался пользователь <b>{value1}</b>!\n\n💰 Когда он пополнит баланс от {value2}, ',
-            ).format(
-                value1=html.escape(new_user.full_name),
-                value2=settings.format_price(settings.REFERRAL_MINIMUM_TOPUP_KOPEKS, round_kopeks=False),
-            )
+            if settings.REFERRAL_INVITER_BONUS_KOPEKS <= 0 and commission_percent <= 0:
+                inviter_notification = texts.t(
+                    'REFERRAL_GIFT_UI_011',
+                    '👥 <b>Новый реферал!</b>\n\nПо вашей ссылке зарегистрировался пользователь <b>{value1}</b>!',
+                ).format(value1=html.escape(new_user.full_name))
+            else:
+                inviter_notification = texts.t(
+                    'REFERRAL_GIFT_UI_008',
+                    '👥 <b>Новый реферал!</b>\n\nПо вашей ссылке зарегистрировался пользователь <b>{value1}</b>!\n\n💰 Когда он пополнит баланс от {value2}, ',
+                ).format(
+                    value1=html.escape(new_user.full_name),
+                    value2=settings.format_price(settings.REFERRAL_MINIMUM_TOPUP_KOPEKS, round_kopeks=False),
+                )
             if settings.REFERRAL_INVITER_BONUS_KOPEKS > 0 and commission_percent > 0:
                 inviter_notification += texts.t(
                     'REFERRAL_GIFT_UI_012', 'вы получите {value1} + {value2}% от суммы пополнения.\n\n'
@@ -835,8 +841,6 @@ async def process_referral_registration(db: AsyncSession, new_user_id: int, refe
                 inviter_notification += texts.t('REFERRAL_GIFT_UI_019', 'вы получите {value1}% от суммы.\n\n').format(
                     value1=commission_percent
                 )
-            else:
-                inviter_notification += texts.t('REFERRAL_GIFT_UI_020', 'вы получите уведомление.\n\n')
             if commission_percent > 0:
                 inviter_notification += texts.t(
                     'REFERRAL_GIFT_UI_013',

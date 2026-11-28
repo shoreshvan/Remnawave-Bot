@@ -103,7 +103,7 @@ async def test_preview_batch_returns_totals(service) -> None:
     body = BatchCreateRequest(host_refs=['h1', 'h2'], scope_kind='all')
     out = await admin_reachability.preview_batch(body, admin=ADMIN, db=AsyncMock())
     assert (out.chunks, out.cost_kopeks, out.estimated_minutes, out.balance_kopeks) == (2, 1280, 15, 100_000)
-    assert out.targets[0].target_key == 'bs-host.example:9443' and out.warnings == ['оценка']
+    assert out.targets[0].target_key == 'bs-host.example:9443' and out.warnings == ['بررسی دارای هشداری است؛ تنظیمات و وضعیت سرویس را بررسی کنید.']
     service.preview_batch.assert_awaited_once()
     assert service.preview_batch.await_args.args[1]['scope_kind'] == 'all'
 

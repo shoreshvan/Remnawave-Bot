@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database.models import Ticket, TicketNotification
+from app.localization.texts import get_texts
 
 
 logger = structlog.get_logger(__name__)
@@ -202,7 +203,7 @@ class TicketNotificationCRUD:
             return None
 
         title = (ticket.title or '').strip()[:50]
-        message = f'Новый тикет #{ticket.id}: {title}'
+        message = get_texts('fa').t('TICKET_NOTIFICATION_NEW_TICKET', '').format(ticket_id=ticket.id, preview=title)
 
         return await TicketNotificationCRUD.create(
             db=db,
@@ -215,7 +216,7 @@ class TicketNotificationCRUD:
 
     @staticmethod
     async def create_user_notification_for_admin_reply(
-        db: AsyncSession, ticket: Ticket, reply_preview: str
+        db: AsyncSession, ticket: Ticket, reply_preview: str, language: str = 'fa'
     ) -> TicketNotification | None:
         """Create notification for user about admin reply."""
         from app.services.support_settings_service import SupportSettingsService
@@ -224,7 +225,7 @@ class TicketNotificationCRUD:
             return None
 
         preview = (reply_preview or '').strip()[:100]
-        message = f'Ответ на тикет #{ticket.id}: {preview}...'
+        message = get_texts(language or 'fa').t('TICKET_NOTIFICATION_ADMIN_REPLY', 'Ответ на тикет #{ticket_id}: {preview}...').format(ticket_id=ticket.id, preview=preview)
 
         return await TicketNotificationCRUD.create(
             db=db,
@@ -246,7 +247,7 @@ class TicketNotificationCRUD:
             return None
 
         preview = (reply_preview or '').strip()[:100]
-        message = f'Ответ в тикете #{ticket.id}: {preview}...'
+        message = get_texts('fa').t('TICKET_NOTIFICATION_USER_REPLY', 'Ответ в тикете #{ticket_id}: {preview}...').format(ticket_id=ticket.id, preview=preview)
 
         return await TicketNotificationCRUD.create(
             db=db,

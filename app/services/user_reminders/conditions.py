@@ -38,9 +38,9 @@ class SubscriptionCondition(BaseModel):
     @model_validator(mode='after')
     def _required_params(self) -> SubscriptionCondition:
         if self.segment == 'expiring' and self.days is None:
-            raise ValueError('days is required for the expiring segment')
+            raise ValueError('برای اشتراک‌های نزدیک انقضا، تعداد روز لازم است.')
         if self.segment == 'tariff' and self.tariff_id is None:
-            raise ValueError('tariff_id is required for the tariff segment')
+            raise ValueError('برای انتخاب گروه بر اساس پلن، شناسهٔ پلن لازم است.')
         return self
 
 

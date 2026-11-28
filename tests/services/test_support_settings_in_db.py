@@ -202,3 +202,9 @@ async def test_broken_legacy_file_is_left_to_a_human(monkeypatch, tmp_path) -> N
     async with memory_session(monkeypatch, TABLES) as db:
         assert await SupportSettingsService.import_legacy_file(db) == {}
     assert broken.exists()
+
+
+def test_support_description_defaults_to_persian(monkeypatch):
+    monkeypatch.setattr(settings, 'SUPPORT_INFO_TEXT_FA', 'پشتیبانی فارسی')
+    monkeypatch.setattr(settings, 'SUPPORT_INFO_TEXT_RU', 'Русская поддержка')
+    assert SupportSettingsService.get_support_info_text(None) == 'پشتیبانی فارسی'

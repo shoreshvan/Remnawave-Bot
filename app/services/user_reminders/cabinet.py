@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database.crud.user_reminder import CHANNELS_CABINET, get_or_create_state, get_reminder, list_active_reminders
 from app.database.models import Subscription, UserReminderState
 from app.services.user_reminders.conditions import matches, parse_conditions
-from app.services.user_reminders.texts import render_card, validate_texts
+from app.services.user_reminders.texts import _language, render_card, validate_texts
 
 
 logger = structlog.get_logger(__name__)
@@ -46,6 +46,9 @@ async def active_cards_for_user(db: AsyncSession, user, *, lang: str | None, now
             validate_texts(reminder.texts)
         except ValueError as error:
             logger.warning('Напоминание с битыми текстами пропущено', reminder_id=reminder.id, error=str(error))
+            continue
+        if _language(lang) == 'fa' and not reminder.texts.get('fa'):
+            logger.warning('Напоминание не содержит персидского текста', reminder_id=reminder.id)
             continue
         if matches(user, subscriptions, conditions, now=now):
             cards.append(render_card(reminder, lang))

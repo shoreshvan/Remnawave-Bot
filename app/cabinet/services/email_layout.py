@@ -272,6 +272,8 @@ def set_cached_email_layouts(layouts: dict[str, str]) -> None:
 
 def get_cached_email_layout(language: str) -> str | None:
     """Обёртка для языка; нет своей — русская; нет и её — None (встроенная)."""
+    if language == 'fa':
+        return _cache.get('fa')
     return _cache.get(language) or _cache.get('ru')
 
 

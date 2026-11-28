@@ -126,3 +126,52 @@ async def test_rules_fall_back_to_built_in_stub_when_nothing_is_filled():
     assert response.content == 'built-in stub'
     assert response.updated_at is None
     get_content.assert_awaited_once_with(DB, 'ru')
+
+
+@pytest.mark.parametrize(('route', 'service', 'method', 'stub'), DOCUMENT_ROUTES)
+@pytest.mark.parametrize('missing', [None, _doc('  ')])
+async def test_persian_missing_document_does_not_return_russian(route, service, method, stub, missing):
+    from fastapi import HTTPException
+
+    lookup = _by_language({'fa': missing, 'ru': _doc('RU PRIVATE CONTENT')})
+    with patch.object(getattr(info, service), method, lookup):
+        with pytest.raises(HTTPException) as exc:
+            await getattr(info, route)(language='fa', db=DB)
+    assert exc.value.status_code == 404 and 'فارسی' in exc.value.detail
+    assert 'RU PRIVATE CONTENT' not in str(exc.value.detail)
+    lookup.assert_awaited_once_with(DB, 'fa', fallback=False)
+
+
+async def test_persian_missing_rules_do_not_read_default():
+    from fastapi import HTTPException
+
+    get_rules = _rules(fa='', ru='Russian rules')
+    with patch.object(info, 'get_rules_by_language', get_rules):
+        with pytest.raises(HTTPException) as exc:
+            await info.get_rules(language='fa', db=DB)
+    assert 'فارسی' in exc.value.detail
+    get_rules.assert_awaited_once_with(DB, 'fa')
+
+
+async def test_persian_faq_requests_do_not_fall_back():
+    pages = AsyncMock(return_value=[])
+    with patch.object(info.FaqService, 'get_pages', pages):
+        result = await info.get_faq_pages(language='fa', db=DB)
+    assert result == []
+    pages.assert_awaited_once_with(DB, 'fa', include_inactive=False, fallback=False)
+
+
+@pytest.mark.parametrize(('service_name', 'crud_name', 'method'), [
+    ('app.services.privacy_policy_service', 'get_privacy_policy', 'get_active_policy'),
+    ('app.services.public_offer_service', 'get_public_offer', 'get_active_offer'),
+])
+async def test_persian_active_legal_document_does_not_fetch_russian(service_name, crud_name, method):
+    import importlib
+
+    module = importlib.import_module(service_name)
+    service = module.PrivacyPolicyService if crud_name == 'get_privacy_policy' else module.PublicOfferService
+    lookup = _by_language({'fa': None, 'ru': SimpleNamespace(content='Russian content', is_enabled=True)})
+    with patch.object(module, crud_name, lookup):
+        result = await getattr(service, method)(DB, 'fa')
+    assert result is None
+    lookup.assert_awaited_once_with(DB, 'fa')

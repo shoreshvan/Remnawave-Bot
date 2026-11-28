@@ -13,6 +13,7 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query as QueryParam, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database.models import User
 from app.localization.texts import get_texts
 from app.services.subscription_service import SubscriptionService
@@ -31,7 +32,7 @@ async def get_available_countries(
     user: User = Depends(get_current_cabinet_user),
     db: AsyncSession = Depends(get_cabinet_db),
     subscription_id: int | None = QueryParam(
-        None, description=get_texts().t('CABINET_COUNTRIES_SUBSCRIPTION_ID_PARAM', 'Subscription ID for multi-tariff')
+        None, description=get_texts('fa').t('CABINET_COUNTRIES_SUBSCRIPTION_ID_PARAM', 'Subscription ID for multi-tariff')
     ),
 ) -> dict[str, Any]:
     """Get available countries/servers for the user."""
@@ -105,7 +106,7 @@ async def update_countries(
     user: User = Depends(get_current_cabinet_user),
     db: AsyncSession = Depends(get_cabinet_db),
     subscription_id: int | None = QueryParam(
-        None, description=get_texts().t('CABINET_COUNTRIES_SUBSCRIPTION_ID_PARAM', 'Subscription ID for multi-tariff')
+        None, description=get_texts('fa').t('CABINET_COUNTRIES_SUBSCRIPTION_ID_PARAM', 'Subscription ID for multi-tariff')
     ),
 ) -> dict[str, Any]:
     """Update subscription countries/servers."""
@@ -116,18 +117,20 @@ async def update_countries(
     from app.database.models import TransactionType
     from app.utils.pricing_utils import apply_percentage_discount, calculate_prorated_price
 
+    language = user.language or 'fa'
+    texts = get_texts(language)
     subscription = await resolve_subscription(db, user, subscription_id)
 
     if not subscription:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=get_texts().t('CABINET_COUNTRIES_NO_SUBSCRIPTION', 'No subscription found'),
+            detail=texts.t('CABINET_COUNTRIES_NO_SUBSCRIPTION', 'No subscription found'),
         )
 
     if subscription.is_trial:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=get_texts().t(
+            detail=texts.t(
                 'CABINET_COUNTRIES_TRIAL_NOT_AVAILABLE',
                 'Country management is not available for trial subscriptions',
             ),
@@ -137,7 +140,7 @@ async def update_countries(
     if not selected_countries:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=get_texts().t('CABINET_COUNTRIES_MIN_ONE_REQUIRED', 'At least one country must be selected'),
+            detail=texts.t('CABINET_COUNTRIES_MIN_ONE_REQUIRED', 'At least one country must be selected'),
         )
 
     current_countries = subscription.connected_squads or []
@@ -151,7 +154,7 @@ async def update_countries(
         if country_uuid not in allowed_country_ids:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=get_texts()
+                detail=texts
                 .t('CABINET_COUNTRIES_COUNTRY_NOT_AVAILABLE', 'Country {country_uuid} is not available')
                 .format(country_uuid=country_uuid),
             )
@@ -161,7 +164,7 @@ async def update_countries(
 
     if not added and not removed:
         return {
-            'message': get_texts().t('CABINET_COUNTRIES_NO_CHANGES', 'No changes detected'),
+            'message': texts.t('CABINET_COUNTRIES_NO_CHANGES', 'No changes detected'),
             'connected_squads': current_countries,
         }
 
@@ -206,23 +209,31 @@ async def update_countries(
 
     # Check balance
     if total_cost > 0 and user.balance_kopeks < total_cost:
-        raise HTTPException(
-            status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail=get_texts()
-            .t(
+        if language == 'fa':
+            balance_message = get_texts('fa').t('CABINET_COUNTRIES_INSUFFICIENT_EXACT').format(
+                need=settings.format_price(total_cost, round_kopeks=False),
+                have=settings.format_price(user.balance_kopeks, round_kopeks=False),
+            )
+        else:
+            balance_message = texts.t(
                 'CABINET_COUNTRIES_INSUFFICIENT_BALANCE',
                 'Insufficient balance. Need {need:.2f} تومان, have {have:.2f} تومان',
-            )
-            .format(need=total_cost / 100, have=user.balance_kopeks / 100),
+            ).format(need=total_cost / 100, have=user.balance_kopeks / 100)
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail=balance_message,
         )
 
     # Deduct balance and update subscription
     if added and total_cost > 0:
-        success = await subtract_user_balance(db, user, total_cost, f'Adding countries: {", ".join(added_names)}')
+        description = texts.t(
+            'CABINET_COUNTRIES_TRANSACTION', 'Adding countries to subscription: {servers}'
+        ).format(servers=', '.join(added_names))
+        success = await subtract_user_balance(db, user, total_cost, description)
         if not success:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=get_texts().t('CABINET_COUNTRIES_CHARGE_FAILED', 'Failed to charge balance'),
+                detail=texts.t('CABINET_COUNTRIES_CHARGE_FAILED', 'Failed to charge balance'),
             )
 
         await create_transaction(
@@ -230,7 +241,7 @@ async def update_countries(
             user_id=user.id,
             type=TransactionType.SUBSCRIPTION_PAYMENT,
             amount_kopeks=total_cost,
-            description=f'Adding countries to subscription: {", ".join(added_names)}',
+            description=description,
         )
 
     # Add servers to subscription
@@ -250,8 +261,6 @@ async def update_countries(
 
     # Sync with RemnaWave
     try:
-        from app.config import settings
-
         subscription_service = SubscriptionService()
         _has_panel = (
             getattr(subscription, 'remnawave_id', None)
@@ -300,7 +309,7 @@ async def update_countries(
             )
 
     return {
-        'message': get_texts().t('CABINET_COUNTRIES_UPDATED', 'Countries updated successfully'),
+        'message': texts.t('CABINET_COUNTRIES_UPDATED', 'Countries updated successfully'),
         'added': added_names,
         'removed': removed_names,
         'amount_paid_kopeks': total_cost,

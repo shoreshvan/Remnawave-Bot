@@ -292,3 +292,29 @@ def test_operator_phrase_stands_in_a_case_neutral_slot(language, key):
     template = json.loads((Path('app/localization/locales') / f'{language}.json').read_text(encoding='utf-8'))[key]
 
     assert re.search(r'[:：]\s*\{allowed\}', template), f'{language}.{key}: {{allowed}} должен стоять после двоеточия'
+
+@pytest.mark.asyncio
+async def test_grace_missing_language_defaults_to_persian(monkeypatch):
+    monkeypatch.setattr(settings, 'DEFAULT_LANGUAGE', 'ru')
+    monkeypatch.setattr(settings, 'GRACE_ACCESS_ALLOWED_SERVICES', 'تلگرام')
+    sender = AsyncMock()
+    monkeypatch.setattr(notification_delivery_service, 'send_notification', sender)
+    subscription = SimpleNamespace(id=10, user=SimpleNamespace(language=None), tariff=None)
+    details = notify._GraceDetails(reason='expired', grace_until=NOW, hours=24, quota_gb=1,
+                                   completion_reason=None, last_error=None)
+    await notify._notify_user(SimpleNamespace(), 'granted', subscription, details)
+    kwargs = sender.await_args.kwargs
+    assert 'تلگرام' in kwargs['telegram_message']
+    assert 'اشتراک' in kwargs['telegram_message']
+    assert 'تمدید' in kwargs['telegram_markup'].inline_keyboard[0][0].text
+
+@pytest.mark.asyncio
+async def test_persian_grace_admin_notice_does_not_show_raw_error(lab, monkeypatch):
+    monkeypatch.setattr(settings, 'DEFAULT_LANGUAGE', 'fa')
+    await _seed(lab.maker, state='completed', completion_reason='conflict', last_error='provider secret <error>')
+    await notify.announce_grace_event(lab.bot, 10, 'ended')
+    text = lab.admin.await_args.args[0]
+    assert 'تداخل با پنل' in text
+    assert 'جزئیات را در گزارش برنامه بررسی کنید' in text
+    assert 'provider secret' not in text
+    assert lab.user.await_count == 0

@@ -65,6 +65,9 @@ class PublicOfferService:
             if not offer.is_enabled:
                 return None
 
+        if lang == 'fa':
+            return None
+
         default_lang = cls._normalize_language(settings.DEFAULT_LANGUAGE)
         if lang != default_lang:
             fallback_offer = await get_public_offer(db, default_lang)

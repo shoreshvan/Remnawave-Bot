@@ -47,7 +47,7 @@ async def test_channel_default_and_concurrent_recipient_languages(monkeypatch, p
     assert set(calls) == {-123, 100, 101, 102, 103, 104, 200}
     for chat, language in [
         (-123, 'ua'),
-        (200, 'ua'),
+        (200, 'fa'),
         *[(i + 100, lang) for i, lang in enumerate(['ru', 'en', 'ua', 'zh', 'fa'])],
     ]:
         texts = get_texts(language)
@@ -56,7 +56,7 @@ async def test_channel_default_and_concurrent_recipient_languages(monkeypatch, p
         assert '&lt;operator&gt;&amp;' in sent['text']
         assert '<operator>' not in sent['text']
         if prize_type == 'balance':
-            assert texts.t('CONTEST_PRIZE_KOPEKS').format(value='1234') in sent['text']
+            assert (texts.format_price(1234, round_kopeks=False) if language == 'fa' else texts.t('CONTEST_PRIZE_KOPEKS').format(value='1234')) in sent['text']
         elif prize_type == 'custom':
             assert '&lt;prize&gt;&amp;' in sent['text']
         else:
@@ -78,3 +78,39 @@ async def test_disabled_broadcast_does_not_load_users(monkeypatch):
     await service._broadcast_to_users('operator text')
     service._load_users_batch.assert_not_awaited()
     service.bot.send_message.assert_not_awaited()
+
+
+def test_builtin_contest_name_is_localized_without_changing_custom_names():
+    from app.services.contests.display import contest_display_name
+
+    builtin = SimpleNamespace(slug='quest_buttons', name='Квест-кнопки')
+    custom = SimpleNamespace(slug='quest_buttons', name='مسابقه ویژه')
+    assert contest_display_name(builtin, 'fa') == 'دکمه‌های جست‌وجو'
+    assert contest_display_name(custom, 'fa') == custom.name
+    assert contest_display_name(builtin, 'ru') == builtin.name
+
+
+def test_contest_prize_display_preserves_fraction_in_tomans():
+    from app.services.contests.display import contest_prize_display
+
+    assert contest_prize_display('balance', '1234', 'fa') == ('موجودی', '12.34 تومان')
+    assert contest_prize_display('days', '5', 'fa') == ('روز اشتراک', '5')
+    assert contest_prize_display('balance', '1234', 'ru') == ('balance', '1234')
+
+@pytest.mark.asyncio
+async def test_contest_menu_defaults_to_persian_and_keeps_custom_title(monkeypatch):
+    from app.handlers import contests
+
+    subscription = SimpleNamespace(status='active', is_daily_tariff=False, days_left=10)
+    monkeypatch.setattr(contests, 'get_active_subscriptions_by_user_id', AsyncMock(return_value=[subscription]))
+    templates = [
+        SimpleNamespace(slug='quest_buttons', name='Квест-кнопки', is_enabled=True),
+        SimpleNamespace(slug='lock_hack', name='جایزه ویژه', is_enabled=True),
+    ]
+    monkeypatch.setattr(contests, 'get_active_rounds', AsyncMock(return_value=[
+        SimpleNamespace(id=i, template=template) for i, template in enumerate(templates, 1)
+    ]))
+    text, keyboard = await contests._build_contests_menu_view(None, SimpleNamespace(id=1, language=None))
+    assert 'بازی' in text or 'مسابق' in text
+    assert 'دکمه‌های جست‌وجو' in keyboard.inline_keyboard[0][0].text
+    assert 'جایزه ویژه' in keyboard.inline_keyboard[1][0].text

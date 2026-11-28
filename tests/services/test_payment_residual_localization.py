@@ -78,11 +78,16 @@ async def test_cabinet_direct_invoices_keep_amount_and_payload(monkeypatch, lang
     monkeypatch.setattr(balance.time, 'time', lambda: 123456)
     user = SimpleNamespace(id=17, language=language)
     if kind == 'balance':
-        await balance.create_stars_invoice(StarsInvoiceRequest(amount_kopeks=10000), user, None)
-        expected_payload = 'balance_topup_17_10000_123456'
-        expected_stars = 100
+        await balance.create_stars_invoice(StarsInvoiceRequest(amount_kopeks=1000000), user, None)
+        expected_payload = 'balance_topup_17_1000000_123456'
+        expected_stars = 10000
         title, label = 'STARS_INVOICE_TITLE', 'STARS_BALANCE_LABEL'
-        description = get_texts(language).t('STARS_BALANCE_DESCRIPTION').format(amount=100, stars=100)
+        description = (
+            get_texts('fa').t('STARS_BALANCE_DESCRIPTION_FA').format(
+                amount=get_texts('fa').format_price(1000000, round_kopeks=False), stars=10000
+            ) if language == 'fa' else
+            get_texts(language).t('STARS_BALANCE_DESCRIPTION').format(amount=10000, stars=10000)
+        )
     else:
         monkeypatch.setattr(
             wheel,
@@ -197,3 +202,28 @@ async def test_stars_optional_language_uses_configured_default(monkeypatch):
     service.stars_service = object()
     await service.create_stars_invoice(10000, 'custom description', stars_amount=17)
     assert service.bot.create_invoice_link.await_args.kwargs['title'] == get_texts('fa').t('STARS_INVOICE_TITLE')
+
+@pytest.mark.asyncio
+async def test_stars_balance_limits_are_reported_in_tomans(monkeypatch):
+    from fastapi import HTTPException
+
+    from app.cabinet.routes.balance import create_stars_invoice
+    from app.cabinet.schemas.balance import StarsInvoiceRequest
+    from app.config import settings
+
+    monkeypatch.setattr(settings, 'TELEGRAM_STARS_ENABLED', True)
+    user = SimpleNamespace(id=17, language='fa')
+    for amount, expected in [(999999, '۱۰٬۰۰۰'), (2000000001, '۲۰٬۰۰۰٬۰۰۰')]:
+        with pytest.raises(HTTPException) as exc:
+            await create_stars_invoice(StarsInvoiceRequest.model_construct(amount_kopeks=amount), user, None)
+        assert expected in exc.value.detail and 'تومان' in exc.value.detail
+
+
+def test_stars_success_and_rate_text_use_toman_without_duplicate_currency():
+    texts = get_texts('fa')
+    amount = texts.format_price(200050, round_kopeks=False)
+    success = texts.t('STARS_PAYMENT_SUCCESS').format(stars_spent=2, amount=amount, transaction_id='123')
+    instructions = texts.t('PAYMENT_UI_STARS_INSTRUCTIONS').format(value1=amount, value2=2, value3='10.5')
+    assert '₽' not in success + instructions
+    assert success.count('تومان') == 1 and '2,000.5' in success
+    assert '10.5 تومان' in instructions

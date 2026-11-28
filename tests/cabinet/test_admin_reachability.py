@@ -187,15 +187,15 @@ def _probe_body(**overrides) -> JobCreateRequest:
 @pytest.mark.parametrize(
     ('error', 'code', 'fragment'),
     [
-        (ReachabilityDisabled('выключено'), 503, 'выключено'),
+        (ReachabilityDisabled('выключено'), 503, 'غیرفعال'),
         (ReachabilityUnhealthy('ключ отозван', datetime(2026, 9, 5, 12, 30, tzinfo=UTC)), 503, '12:30'),
-        (PanelUnavailable('панель лежит'), 503, 'панель'),
+        (PanelUnavailable('панель лежит'), 503, 'پنل'),
         (SelectorError('Неизвестные симки: nokia'), 400, 'nokia'),
         (ValueError('Для скана нужна подсеть /24'), 400, '/24'),
         # Отказ по нашему запросу — статус сервиса и его слова, не 502 шлюза.
-        (BschekAPIError(code='too_many_targets', message='Лимит 10 целей', status=400), 400, 'Лимит 10 целей'),
-        (BschekAPIError(code='worker_unavailable', message='нет воркера', status=503), 502, 'worker_unavailable'),
-        (RuntimeError('boom'), 500, 'Внутренняя'),
+        (BschekAPIError(code='too_many_targets', message='Лимит 10 целей', status=400), 400, 'هدف'),
+        (BschekAPIError(code='worker_unavailable', message='нет воркера', status=503), 502, 'سرویس'),
+        (RuntimeError('boom'), 500, 'داخلی'),
         (HTTPException(418, 'чайник'), 418, 'чайник'),
     ],
 )
@@ -494,8 +494,8 @@ def test_configs_out_carries_the_note_and_the_rejection_detail() -> None:
             note='Подписка отключена в панели',
         )
     )
-    assert out.note == 'Подписка отключена в панели'
-    assert out.rejected[0].detail == 'Подписка истекла 01.09.2024'
+    assert out.note == 'اشتراک در پنل غیرفعال است.'
+    assert out.rejected[0].detail == 'اشتراک در تاریخ 01.09.2024 منقضی شده است.'
 
 
 # ============== GEO-РФ ==============
@@ -754,20 +754,84 @@ async def test_recheck_geo_city_refuses_in_words(service) -> None:
     body = GeoRecheckRequest(region='x', city='y')
     with pytest.raises(HTTPException) as caught:
         await admin_reachability.recheck_geo_city(5, body, admin=ADMIN, db=AsyncMock())
-    assert caught.value.status_code == 400 and 'Такого города' in caught.value.detail
+    assert caught.value.status_code == 400 and 'شهر انتخاب‌شده' in caught.value.detail
 
 
 def test_http_translates_geo_service_errors_into_words() -> None:
     exc = BschekAPIError(code='too_many_nodes', message='raw', status=400, details={'suggested_city_limit': 120})
     http = admin_reachability._http(exc)
-    assert http.status_code == 400 and 'потолок 120' in http.detail and 'raw' not in http.detail
+    assert http.status_code == 400 and '120' in http.detail and 'raw' not in http.detail
     assert (
         admin_reachability._http(BschekAPIError(code='insufficient_credits', message='raw', status=402)).status_code
         == 402
     )
     assert 'Bronze' in admin_reachability._http(BschekAPIError(code='tier_too_low', message='raw', status=403)).detail
     limited = admin_reachability._http(BschekAPIError(code='rate_limited', message='raw', status=429, retry_after=9))
-    assert limited.status_code == 429 and '9 с' in limited.detail
+    assert limited.status_code == 429 and '9 ثانیه' in limited.detail
     # Сбой сервиса (5xx) и ответ без статуса — по-прежнему 502 с кодом: это не отказ по нашему запросу.
     assert admin_reachability._http(BschekAPIError(code='maintenance', message='raw', status=503)).status_code == 502
     assert admin_reachability._http(BschekAPIError(code='timeout', message='raw')).status_code == 502
+
+
+def test_reachability_cost_limit_and_unknown_service_error_are_safe():
+    from app.services.reachability.pricing import CostLimitExceeded
+
+    limit = admin_reachability._http(CostLimitExceeded(150, 100))
+    assert limit.status_code == 400 and '150 اعتبار' in limit.detail and '100 اعتبار' in limit.detail
+    provider = admin_reachability._http(BschekAPIError(code='new_failure', message='secret provider detail', status=400))
+    assert provider.status_code == 400 and 'secret' not in provider.detail
+    assert 'سرویس' in provider.detail
+
+
+def test_job_display_localizes_without_mutating_saved_results() -> None:
+    raw = {'note': 'Трафика не было, резерв возвращён',
+           'rechecks': {'city': {'status': 'failed', 'error': 'Повтор прерван перезапуском бота — итог не получен'}},
+           'targets': ['operator.example']}
+    job = _job(result=raw, error_code='probe_stalled', error_message='raw provider detail')
+    out = admin_reachability._job_out(job)
+    assert 'رزرو بازگردانده شد' in out.result['note']
+    assert 'راه‌اندازی دوباره' in out.result['rechecks']['city']['error']
+    assert 'هزینه کسر شده باشد' in out.error_message
+    assert raw['note'] == 'Трафика не было, резерв возвращён'
+    assert out.result['targets'] == ['operator.example']
+
+
+def test_subscription_note_preserves_operator_stub_remarks() -> None:
+    text = 'Панель отдала вместо серверов заглушку: «توضیح <اپراتور>»'
+    result = admin_reachability._display_note(text)
+    assert 'پیام جایگزین' in result and 'توضیح <اپراتور>' in result
+    assert 'Панель' not in result
+
+
+def test_recheck_timeout_keeps_id_and_possible_charge_warning() -> None:
+    message = ('Сервис не отдал итог повтора за 12 мин — прогон 345 мог завершиться и списать деньги; '
+               'назовите его номер в поддержке BSCHEKER')
+    text = admin_reachability._display_warning(message)
+    assert '12 دقیقه' in text and '345' in text and 'هزینه کسر شده باشد' in text
+
+
+async def test_parse_input_localizes_builtin_source_label_but_keeps_url(service) -> None:
+    from app.cabinet.schemas.reachability import ParseInputRequest
+    from app.services.reachability.service import ParsedInput
+
+    sources = [{'kind': 'links', 'label': 'ссылки', 'count': 1},
+               {'kind': 'subscription', 'label': 'https://example.com/sub', 'count': 0}]
+    service.parse_input = AsyncMock(return_value=ParsedInput(configs=[], rejected=[], sources=sources))
+    response = await admin_reachability.parse_input(ParseInputRequest(raw_input='example'), admin=ADMIN, db=None)
+    assert response.sources[0].label == 'لینک‌ها'
+    assert response.sources[1].label == 'https://example.com/sub'
+    assert sources[0]['label'] == 'ссылки'
+
+
+def test_geo_scope_and_conclusion_are_persian_without_changing_saved_values():
+    raw = {
+        'geo': {'scope_label': 'туннель и сайты · мобильный · округ ЦФО · МТС · до 30 городов'},
+        'summary': {'conclusion': {'code': 'mixed', 'text': 'Смешанная картина'}},
+        'status': {'conclusion': {'code': 'mixed', 'text': 'Смешанная картина'}},
+    }
+    result = admin_reachability._display_job_result(raw)
+    assert result['geo']['scope_label'] == 'تونل و سایت‌ها · اینترنت همراه · ناحیه مرکزی · MTS · تا 30 شهر'
+    assert 'نتایج متفاوت' in result['summary']['conclusion']['text']
+    assert result['summary']['conclusion']['code'] == 'mixed'
+    assert 'نتایج متفاوت' in result['status']['conclusion']['text']
+    assert raw['summary']['conclusion']['text'] == 'Смешанная картина'

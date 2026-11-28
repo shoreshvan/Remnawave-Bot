@@ -73,7 +73,7 @@ EXTERNAL_SQUAD_KEEP = 'keep'
 
 _KNOWN_MODES: frozenset[str] = frozenset(mode.value for mode in GraceAccessMode)
 
-_ENV_LOCKED_DETAIL = get_texts().t(
+_ENV_LOCKED_DETAIL = get_texts('fa').t(
     'CABINET_ADMIN_GRACE_ACCESS_ENV_LOCKED',
     "Setting '{key}' is fixed in the environment (.env) and cannot be changed here. "
     'Remove it from .env (and restart) to manage it from the cabinet.',
@@ -348,16 +348,16 @@ def _validate_for_mode(config: GraceAccessConfig, *, running_mode: str) -> None:
         return
 
     labels = {
-        'squad_required': get_texts().t(
+        'squad_required': get_texts('fa').t(
             'CABINET_ADMIN_GRACE_ACCESS_SQUAD_REQUIRED', "'{field}' is required while grace is active"
         ),
-        'squad_invalid': get_texts().t(
+        'squad_invalid': get_texts('fa').t(
             'CABINET_ADMIN_GRACE_ACCESS_SQUAD_INVALID', "'{field}' must contain a valid UUID"
         ),
-        'traffic_required': get_texts().t(
+        'traffic_required': get_texts('fa').t(
             'CABINET_ADMIN_GRACE_ACCESS_TRAFFIC_REQUIRED', "'traffic_gb' must be at least 1 while grace is active"
         ),
-        'allowed_required': get_texts().t(
+        'allowed_required': get_texts('fa').t(
             'CABINET_ADMIN_GRACE_ACCESS_ALLOWED_REQUIRED',
             "'allowed_services' must name what stays reachable while user notifications are on",
         ),
@@ -365,7 +365,7 @@ def _validate_for_mode(config: GraceAccessConfig, *, running_mode: str) -> None:
     reasons = '; '.join(labels[issue.code].format(field=issue.field) for issue in blockers)
     raise HTTPException(
         status.HTTP_400_BAD_REQUEST,
-        get_texts()
+        get_texts('fa')
         .t('CABINET_ADMIN_GRACE_ACCESS_CANNOT_RUN', 'Grace access cannot run with this configuration: {reasons}')
         .format(reasons=reasons),
     )
@@ -597,7 +597,7 @@ async def update_grace_access(
     if nulls:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            get_texts()
+            get_texts('fa')
             .t('CABINET_ADMIN_GRACE_ACCESS_FIELDS_NOT_NULL', 'These fields cannot be null: {fields}')
             .format(fields=", ".join(nulls)),
         )

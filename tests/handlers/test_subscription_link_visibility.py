@@ -68,3 +68,15 @@ async def test_text_surfaces_use_display_link_and_existing_hide_policy(monkeypat
         assert '<code>' not in text
     else:
         assert html.escape(link_env.subscription_url) in text
+
+
+@pytest.mark.asyncio
+async def test_happ_download_without_account_language_is_persian():
+    from app.handlers.subscription import happ
+
+    message = SimpleNamespace(answer=AsyncMock())
+    callback = SimpleNamespace(message=message, answer=AsyncMock())
+    await happ.handle_happ_download_request(callback, SimpleNamespace(language=None), AsyncMock())
+    assert message.answer.await_args.args[0] == get_texts('fa').t('HAPP_DOWNLOAD_PROMPT')
+    button_texts = [button.text for row in message.answer.await_args.kwargs['reply_markup'].inline_keyboard for button in row]
+    assert get_texts('fa').t('BACK') in button_texts

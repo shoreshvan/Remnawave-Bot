@@ -23,7 +23,7 @@ class BanNotificationRequest(BaseModel):
         'traffic_limit',
         'manual',
     ] = Field(
-        description=get_texts().t(
+        description=get_texts('fa').t(
             'BAN_NOTIFICATION_TYPE_DESCRIPTION',
             'Тип уведомления: punishment (бан за устройства), revoke (сброс ключей), enabled (разбан), '
             'warning (предупреждение), '
@@ -34,7 +34,7 @@ class BanNotificationRequest(BaseModel):
     user_identifier: str = Field(
         min_length=1,
         max_length=255,
-        description=get_texts().t(
+        description=get_texts('fa').t(
             'BAN_NOTIFICATION_USER_IDENTIFIER_DESCRIPTION',
             'Email или user_id пользователя из Remnawave Panel',
         ),
@@ -42,45 +42,45 @@ class BanNotificationRequest(BaseModel):
     username: str = Field(
         min_length=1,
         max_length=255,
-        description=get_texts().t('BAN_NOTIFICATION_USERNAME_DESCRIPTION', 'Имя пользователя для отображения'),
+        description=get_texts('fa').t('BAN_NOTIFICATION_USERNAME_DESCRIPTION', 'Имя пользователя для отображения'),
     )
 
     # Данные для punishment
     ip_count: int | None = Field(
-        None, ge=0, description=get_texts().t('BAN_NOTIFICATION_IP_COUNT_DESCRIPTION', 'Количество устройств')
+        None, ge=0, description=get_texts('fa').t('BAN_NOTIFICATION_IP_COUNT_DESCRIPTION', 'Количество устройств')
     )
     limit: int | None = Field(
-        None, ge=0, description=get_texts().t('BAN_NOTIFICATION_LIMIT_DESCRIPTION', 'Лимит устройств')
+        None, ge=0, description=get_texts('fa').t('BAN_NOTIFICATION_LIMIT_DESCRIPTION', 'Лимит устройств')
     )
     ban_minutes: int | None = Field(
         None,
         ge=1,
         le=10080,
-        description=get_texts().t('BAN_NOTIFICATION_BAN_MINUTES_DESCRIPTION', 'Длительность бана в минутах'),
+        description=get_texts('fa').t('BAN_NOTIFICATION_BAN_MINUTES_DESCRIPTION', 'Длительность бана в минутах'),
     )
     reason: str | None = Field(
         None,
         max_length=1000,
-        description=get_texts().t('BAN_NOTIFICATION_REASON_DESCRIPTION', 'Причина типизированного ручного бана'),
+        description=get_texts('fa').t('BAN_NOTIFICATION_REASON_DESCRIPTION', 'Причина типизированного ручного бана'),
     )
 
     # Данные для warning
     warning_message: str | None = Field(
         None,
         max_length=1000,
-        description=get_texts().t('BAN_NOTIFICATION_WARNING_MESSAGE_DESCRIPTION', 'Текст предупреждения'),
+        description=get_texts('fa').t('BAN_NOTIFICATION_WARNING_MESSAGE_DESCRIPTION', 'Текст предупреждения'),
     )
 
     # Данные для network_wifi/network_mobile и punishment
     network_type: str | None = Field(
         None,
         max_length=64,
-        description=get_texts().t('BAN_NOTIFICATION_NETWORK_TYPE_DESCRIPTION', 'Тип сети (WiFi/Mobile)'),
+        description=get_texts('fa').t('BAN_NOTIFICATION_NETWORK_TYPE_DESCRIPTION', 'Тип сети (WiFi/Mobile)'),
     )
     node_name: str | None = Field(
         None,
         max_length=255,
-        description=get_texts().t(
+        description=get_texts('fa').t(
             'BAN_NOTIFICATION_NODE_NAME_DESCRIPTION',
             'Название ноды/сервера с которой пришел бан',
         ),
@@ -88,6 +88,7 @@ class BanNotificationRequest(BaseModel):
 
     class Config:
         json_schema_extra = {
+            'description': 'درخواست ارسال اعلان مسدودسازی یا هشدار به کاربر',
             'example': {
                 'notification_type': 'punishment',
                 'user_identifier': 'user@example.com',
@@ -104,17 +105,18 @@ class BanNotificationResponse(BaseModel):
     """Ответ на запрос отправки уведомления"""
 
     success: bool = Field(
-        description=get_texts().t('BAN_NOTIFICATION_SUCCESS_DESCRIPTION', 'Успешно ли отправлено уведомление')
+        description=get_texts('fa').t('BAN_NOTIFICATION_SUCCESS_DESCRIPTION', 'Успешно ли отправлено уведомление')
     )
-    message: str = Field(description=get_texts().t('BAN_NOTIFICATION_MESSAGE_DESCRIPTION', 'Сообщение о результате'))
+    message: str = Field(description=get_texts('fa').t('BAN_NOTIFICATION_MESSAGE_DESCRIPTION', 'Сообщение о результате'))
     telegram_id: int | None = Field(
-        None, description=get_texts().t('BAN_NOTIFICATION_TELEGRAM_ID_DESCRIPTION', 'Telegram ID получателя')
+        None, description=get_texts('fa').t('BAN_NOTIFICATION_TELEGRAM_ID_DESCRIPTION', 'Telegram ID получателя')
     )
     sent: bool = Field(
-        False, description=get_texts().t('BAN_NOTIFICATION_SENT_DESCRIPTION', 'Было ли фактически отправлено сообщение')
+        False, description=get_texts('fa').t('BAN_NOTIFICATION_SENT_DESCRIPTION', 'Было ли фактически отправлено сообщение')
     )
 
     class Config:
         json_schema_extra = {
-            'example': {'success': True, 'message': 'Уведомление отправлено', 'telegram_id': 123456789, 'sent': True}
+            'description': 'نتیجه ارسال اعلان',
+            'example': {'success': True, 'message': get_texts('fa').t('BAN_NOTIFICATION_RESULT_SENT', ''), 'telegram_id': 123456789, 'sent': True}
         }

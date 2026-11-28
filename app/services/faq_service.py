@@ -141,7 +141,7 @@ class FaqService:
         if page.language == lang:
             return page
 
-        if fallback and page.language == default_lang:
+        if fallback and lang != 'fa' and page.language == default_lang:
             return page
 
         return None

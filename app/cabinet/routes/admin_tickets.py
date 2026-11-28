@@ -572,7 +572,7 @@ async def reply_to_ticket(
     # Уведомить пользователя в кабинете
     try:
         notification = await TicketNotificationCRUD.create_user_notification_for_admin_reply(
-            db, ticket, request.message
+            db, ticket, request.message, language=getattr(ticket.user, 'language', None) or 'fa'
         )
         if notification:
             # Отправить WebSocket уведомление

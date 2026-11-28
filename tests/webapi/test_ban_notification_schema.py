@@ -173,7 +173,7 @@ async def test_revoke_uses_its_own_template(monkeypatch: pytest.MonkeyPatch) -> 
     """revoke — это сброс ключей, а не бан: текст должен отличаться от punishment."""
     service = BanNotificationService()
     service._bot = SimpleNamespace(send_message=AsyncMock())
-    monkeypatch.setattr(service, '_find_user_by_identifier', AsyncMock(return_value=SimpleNamespace(telegram_id=1)))
+    monkeypatch.setattr(service, '_find_user_by_identifier', AsyncMock(return_value=SimpleNamespace(telegram_id=1, language='ru')))
 
     await service.send_punishment_notification(
         db=AsyncMock(),
@@ -231,3 +231,30 @@ async def test_unexpected_error_returns_500_not_typeerror(monkeypatch: pytest.Mo
         await route_module.send_ban_notification(payload, db=AsyncMock(), _token=None)
 
     assert exc.value.status_code == 500
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('source', 'expected', 'success'), [
+    ('Уведомление отправлено', 'اعلان ارسال شد.', True),
+    ('Бот не инициализирован', 'ربات آماده ارسال پیام نیست.', False),
+    ('Пользователь не найден: private@example.com', 'کاربر موردنظر پیدا نشد.', False),
+    ('Ошибка Telegram API: secret detail', 'ارسال پیام از طریق تلگرام ناموفق بود.', False),
+    ('unexpected provider secret', 'ارسال اعلان ناموفق بود.', False),
+])
+async def test_admin_ban_api_result_is_persian_and_safe(monkeypatch, source, expected, success):
+    from app.webapi.routes import ban_notifications as route_module
+
+    monkeypatch.setattr(route_module.ban_notification_service, 'send_warning_notification',
+                        AsyncMock(return_value=(success, source, 123)))
+    payload = BanNotificationRequest(notification_type='warning', user_identifier='user@example.com',
+                                     username='user', warning_message='test')
+    result = await route_module.send_ban_notification(payload, db=AsyncMock(), _token=None)
+    assert result.message == expected
+    assert result.success is success and result.sent is success and result.telegram_id == 123
+
+
+def test_ban_response_schema_example_is_persian():
+    from app.webapi.schemas.ban_notifications import BanNotificationResponse
+
+    schema = BanNotificationResponse.model_json_schema()
+    assert schema['description'] == 'نتیجه ارسال اعلان'
+    assert schema['example']['message'] == 'اعلان ارسال شد.'

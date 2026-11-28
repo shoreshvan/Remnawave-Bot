@@ -8,18 +8,18 @@
 from __future__ import annotations
 
 from typing import Any, Literal
+import re
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.models import ReachabilityBatch, ReachabilityJob, User
-from app.external.bschek_api import BschekAPIError
+from app.external.bschek_api import BschekAPIError, BschekGatewayError
 from app.localization.texts import get_texts
 from app.services.permission_service import PermissionService
 from app.services.reachability.batches import BatchPreview, batch_done_targets
 from app.services.reachability.geo_catalog import MAX_CITIES_LIMIT, names_from_catalog
-from app.services.reachability.geo_messages import geo_error_message
 from app.services.reachability.geo_result import DISTRICT_NAMES, ISP_NAMES, name_rows
 from app.services.reachability.jobs import JobNotCancellable
 from app.services.reachability.pricing import CostLimitExceeded
@@ -98,45 +98,99 @@ def _service() -> ReachabilityService:
     return reachability_service
 
 
+def _reachability_text(key: str, **values: Any) -> str:
+    return get_texts('fa').t('REACHABILITY_ERROR_' + key, '').format(**values)
+
+
+def _provider_error(exc: BschekAPIError) -> str:
+    keys = {
+        'insufficient_credits': 'INSUFFICIENT_CREDITS', 'tier_too_low': 'TIER_TOO_LOW',
+        'paid_only': 'PAID_ONLY', 'api_not_available': 'API_UNAVAILABLE',
+        'port_not_allowed': 'PORT_NOT_ALLOWED', 'heavy_requires_domain': 'HEAVY_DOMAIN',
+        'no_nodes': 'NO_CITIES', 'too_many_active': 'TOO_MANY_ACTIVE',
+        'maintenance': 'MAINTENANCE', 'catalog_unavailable': 'CATALOG_UNAVAILABLE',
+        'not_running': 'NOT_RUNNING', 'cannot_cancel': 'CANNOT_CANCEL',
+        'unknown_city': 'UNKNOWN_CITY', 'unknown_region': 'UNKNOWN_REGION',
+        'unknown_district': 'UNKNOWN_DISTRICT', 'unknown_isp': 'UNKNOWN_ISP',
+        'subscription_error': 'SUBSCRIPTION_ERROR', 'resolve_failed': 'SUBSCRIPTION_ERROR',
+        'too_many_targets': 'TOO_MANY_TARGETS',
+    }
+    if exc.code == 'too_many_nodes':
+        limit = (exc.details or {}).get('suggested_city_limit')
+        return _reachability_text('TOO_MANY_NODES_LIMIT', limit=limit) if isinstance(limit, int) else _reachability_text('TOO_MANY_NODES')
+    if exc.code == 'rate_limited':
+        return _reachability_text('RATE_LIMIT_WAIT', seconds=int(exc.retry_after)) if exc.retry_after else _reachability_text('RATE_LIMIT')
+    return _reachability_text(keys.get(exc.code, 'PROVIDER_REJECTED'))
+
+
+def _validation_error(exc: Exception) -> str:
+    if isinstance(exc, CostLimitExceeded):
+        return _reachability_text('COST_LIMIT', cost=exc.cost_kopeks, limit=exc.limit_kopeks)
+    message = str(exc)
+    if isinstance(exc, SelectorError):
+        if message.startswith('Неизвестные симки: '):
+            values = message.removeprefix('Неизвестные симки: ').removesuffix(' — обновите список')
+            return _reachability_text('SELECTOR_UNKNOWN', values=values)
+        return _reachability_text('SELECTOR_INVALID')
+    if isinstance(exc, TargetValidationError):
+        if 'Порт' in message or 'порт' in message:
+            return _reachability_text('PORT_INVALID')
+        if '/24' in message or 'подсеть' in message:
+            return _reachability_text('SUBNET_INVALID')
+        return _reachability_text('TARGET_INVALID')
+    if isinstance(exc, TargetResolutionError):
+        if 'подписк' in message.lower():
+            return _reachability_text('SUBSCRIPTION_SOURCE_INVALID')
+        return _reachability_text('TARGET_NOT_FOUND')
+    if 'Такого города в отчёте нет' in message:
+        return _reachability_text('CITY_NOT_IN_REPORT')
+    if 'ни одной пробы' in message:
+        return _reachability_text('SELECT_PROBE')
+    if 'SNI' in message:
+        return _reachability_text('SNI_INVALID')
+    if 'подсети' in message or 'подсеть' in message:
+        return _reachability_text('SUBNET_INVALID')
+    if 'город' in message.lower() or 'регион' in message.lower() or 'округ' in message.lower():
+        return _reachability_text('GEO_SELECTION_INVALID')
+    if 'конфиг' in message.lower() or 'VLESS' in message:
+        return _reachability_text('CONFIG_INVALID')
+    if 'целе' in message.lower() or 'целей' in message.lower():
+        return _reachability_text('TARGETS_INVALID')
+    return _reachability_text('INVALID_REQUEST')
+
+
 def _http(exc: Exception) -> HTTPException:
-    """Единственное место перевода исключений домена в HTTP-ответы."""
+    """Translate failures without returning raw service diagnostics."""
     if isinstance(exc, HTTPException):
         return exc
-    if isinstance(exc, ReachabilityDisabled | PanelUnavailable):
-        return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, exc.reason)
+    if isinstance(exc, PanelUnavailable):
+        logger.warning('Reachability panel unavailable', error=exc.reason)
+        return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _reachability_text('PANEL_UNAVAILABLE'))
+    if isinstance(exc, ReachabilityDisabled):
+        reason = exc.reason
+        key = 'MISSING_API_KEY' if 'BSCHEK_API_KEY' in reason else 'MISSING_REFERENCE' if 'BSCHEK_REFERENCE_SUBSCRIPTION' in reason else 'DISABLED'
+        return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _reachability_text(key))
     if isinstance(exc, ReachabilityUnhealthy):
-        return HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            get_texts()
-            .t('CABINET_ADMIN_REACHABILITY_UNHEALTHY_RETRY', '{reason} (повтор после {until} UTC)')
-            .format(reason=exc.reason, until=f'{exc.until:%H:%M}'),
-        )
+        return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _reachability_text('UNHEALTHY', until=f'{exc.until:%H:%M}'))
     if isinstance(exc, ReachabilityBusy):
         job = exc.job
-        detail = get_texts().t(
-            'CABINET_ADMIN_REACHABILITY_BUSY',
-            'Уже идёт задача #{job_id} ({kind}), запустил пользователь {user_id}',
-        ).format(job_id=job.id, kind=job.kind, user_id=job.started_by_user_id)
-        return HTTPException(status.HTTP_409_CONFLICT, detail)
+        kind = {'vless': 'VLESS', 'probe': 'اتصال', 'scan': 'اسکن', 'geo': 'GEO'}.get(job.kind, 'بررسی')
+        return HTTPException(status.HTTP_409_CONFLICT, _reachability_text('BUSY', job_id=job.id, user_id=job.started_by_user_id, kind=kind))
     if isinstance(exc, JobNotCancellable):
-        return HTTPException(status.HTTP_409_CONFLICT, str(exc))
+        key = 'NOT_YET_SUBMITTED' if 'ещё не отправлена' in str(exc) else 'NOT_CANCELLABLE'
+        return HTTPException(status.HTTP_409_CONFLICT, _reachability_text(key))
     if isinstance(exc, JobNotFound):
-        return HTTPException(
-            status.HTTP_404_NOT_FOUND,
-            get_texts().t('CABINET_ADMIN_REACHABILITY_JOB_NOT_FOUND', 'Задача не найдена'),
-        )
+        return HTTPException(status.HTTP_404_NOT_FOUND, _reachability_text('JOB_NOT_FOUND'))
     if isinstance(exc, BAD_REQUEST_ERRORS):
-        return HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
-    if isinstance(exc, BschekAPIError) and exc.status in REQUEST_REFUSED_STATUSES:
-        # Отказ по нашему запросу (а не сбой шлюза) — статус сервиса и слова для человека.
-        return HTTPException(exc.status, geo_error_message(exc))
+        return HTTPException(status.HTTP_400_BAD_REQUEST, _validation_error(exc))
+    if isinstance(exc, BschekGatewayError):
+        return HTTPException(status.HTTP_502_BAD_GATEWAY, _reachability_text('GATEWAY'))
     if isinstance(exc, BschekAPIError):
-        return HTTPException(status.HTTP_502_BAD_GATEWAY, f'bschekbot: {exc.message} [{exc.code}]')
+        logger.warning('Reachability service request failed', code=exc.code, error=exc.message)
+        http_status = exc.status if exc.status in REQUEST_REFUSED_STATUSES else status.HTTP_502_BAD_GATEWAY
+        return HTTPException(http_status, _provider_error(exc))
     logger.error('Неожиданная ошибка раздела reachability', error=str(exc), error_type=type(exc).__name__)
-    return HTTPException(
-        status.HTTP_500_INTERNAL_SERVER_ERROR,
-        get_texts().t('CABINET_ADMIN_REACHABILITY_INTERNAL_ERROR', 'Внутренняя ошибка'),
-    )
+    return HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, _reachability_text('INTERNAL'))
 
 
 # ============ Сборка ответов ============
@@ -147,12 +201,152 @@ def _target_out(target: dict[str, Any] | Target) -> TargetOut:
     return TargetOut(**{key: value for key, value in data.items() if key in TargetOut.model_fields})
 
 
+_WARNINGS = {
+    'Цена GEO — резерв: спишется факт по трафику, разница вернётся': 'GEO_RESERVE',
+    'Под фильтр Белого списка не попала ни одна симка': 'NO_UNITS',
+    'У хостов под Белый список без SNI-пробы вердикт ненадёжен: Reality даёт ложный blocked': 'SNI_UNRELIABLE',
+    'Трафика не было, резерв возвращён': 'GEO_REFUNDED',
+    'Прогон оборван на стороне сервиса, он закроет его сам — итог придёт с опросом': 'GEO_CANCEL_PENDING',
+    'Повтор прерван перезапуском бота — итог не получен': 'RECHECK_INTERRUPTED',
+    'Сервис BSCHEKER не отвечает — повтор не удался': 'RECHECK_GATEWAY',
+    'Сервис не вернул идентификатор прогона': 'RECHECK_NO_ID',
+    'Прогон пропал на стороне сервиса': 'JOB_VANISHED',
+    'На балансе bschekbot не хватает кредитов на резерв этой проверки': 'INSUFFICIENT_CREDITS',
+    'Эта проверка недоступна на текущем тарифе bschekbot: GEO открыт с тарифа Bronze': 'TIER_TOO_LOW',
+    'Сервис на обслуживании — повторяем позже': 'MAINTENANCE',
+    'Справочник городов сервиса недоступен, повторите позже': 'CATALOG_UNAVAILABLE',
+}
+
+
+def _display_warning(message: str) -> str:
+    key = _WARNINGS.get(message)
+    if key:
+        return _reachability_text(key)
+    if match := re.match(r'Сервис не отдал итог повтора за (\d+) мин — прогон (\d+)', message):
+        return _reachability_text('RECHECK_TIMEOUT', minutes=match[1], run_id=match[2])
+    return _reachability_text('WARNING_UNKNOWN')
+
+
+def _display_note(message: str | None) -> str | None:
+    if not message:
+        return message
+    exact = {
+        'Подписка истекла': 'SUB_EXPIRED',
+        'Подписка отключена в панели': 'SUB_DISABLED',
+        'Трафик подписки исчерпан': 'SUB_TRAFFIC_EXHAUSTED',
+        'По этому адресу страница, а не подписка': 'SUB_URL_IS_PAGE',
+        'В подписке нет ни одного сервера': 'SUB_EMPTY',
+        'В подписке нет пригодных конфигов': 'SUB_NO_CONFIGS',
+        'Эталонная подписка не задана (BSCHEK_REFERENCE_SUBSCRIPTION)': 'MISSING_REFERENCE',
+        'Подписка не ответила за отведённое время': 'SUB_TIMEOUT',
+        'Ответ подписки слишком велик': 'SUB_RESPONSE_TOO_LARGE',
+        'Подписка загружается только по http(s)-адресу': 'SUB_URL_SCHEME',
+        'Адрес подписки не должен содержать логин и пароль': 'SUB_URL_CREDENTIALS',
+        'В адресе подписки нет публичного хоста': 'SUB_PUBLIC_HOST',
+    }
+    if message in exact:
+        return _reachability_text(exact[message])
+    if match := re.fullmatch(r'Подписка истекла (\d{2}\.\d{2}\.\d{4})', message):
+        return _reachability_text('SUB_EXPIRED_DATE', date=match[1])
+    if match := re.fullmatch(r'Трафик подписки исчерпан: ([\d.]+) из ([\d.]+) ГБ', message):
+        return _reachability_text('SUB_TRAFFIC_EXHAUSTED_AMOUNT', used=match[1], total=match[2])
+    if match := re.fullmatch(r'Подписка ответила HTTP (\d{3})', message):
+        return _reachability_text('SUB_HTTP_ERROR', status=match[1])
+    if message.startswith('Панель отдала вместо серверов заглушку: '):
+        preview = message.removeprefix('Панель отдала вместо серверов заглушку: ')
+        suffix = ' — даже на запрос с привязкой устройства: похоже, у подписки исчерпан лимит устройств или панель не пускает наше приложение'
+        device_retry = preview.endswith(suffix)
+        if device_retry:
+            preview = preview[:-len(suffix)]
+        result = _reachability_text('SUB_STUBS', remarks=preview)
+        return result + (' ' + _reachability_text('SUB_DEVICE_RETRY') if device_retry else '')
+    if 'служебный адрес' in message or 'служебная подсеть' in message:
+        return _reachability_text('SUB_PUBLIC_HOST')
+    return _reachability_text('SUB_LOAD_FAILED')
+
+
+def _display_job_error(code: str | None, message: str | None, result: dict | None = None) -> str | None:
+    if not message:
+        return message
+    if code == 'probe_stalled':
+        trace = (result or {}).get('retrieve') or {}
+        request_id = trace.get('request_id') or '—'
+        return _reachability_text('PROBE_STALLED', request_id=request_id)
+    if code in {'not_found', 'internal_error', 'unexpected_response', 'no_dpi_on', 'cost_limit_exceeded', 'geo_error'}:
+        key = {'not_found': 'JOB_VANISHED', 'internal_error': 'INTERNAL', 'unexpected_response': 'BAD_RESPONSE',
+               'no_dpi_on': 'NO_UNITS', 'cost_limit_exceeded': 'COST_STOPPED', 'geo_error': 'JOB_FAILED'}[code]
+        return _reachability_text(key)
+    if code:
+        return _provider_error(BschekAPIError(code=code, message=''))
+    return _reachability_text('JOB_FAILED')
+
+
+_DISTRICT_LABELS = {
+    'ЦФО': 'ناحیه مرکزی', 'СЗФО': 'ناحیه شمال غرب', 'ЮФО': 'ناحیه جنوبی',
+    'СКФО': 'ناحیه قفقاز شمالی', 'ПФО': 'ناحیه ولگا', 'УФО': 'ناحیه اورال',
+    'СФО': 'ناحیه سیبری', 'ДФО': 'ناحیه خاور دور',
+}
+
+
+def _display_scope_label(label: str) -> str:
+    fixed = {
+        'сайты': 'سایت‌ها', 'туннель': 'تونل', 'туннель и сайты': 'تونل و سایت‌ها',
+        'мобильный': 'اینترنت همراه', 'проводной': 'اینترنت ثابت', 'вся РФ': 'تمام روسیه',
+        'все провайдеры': 'همه اپراتورها', 'МТС': 'MTS', 'Билайн': 'Beeline',
+        'МегаФон': 'MegaFon', 'Ростелеком': 'Rostelecom',
+    }
+    parts = []
+    for part in label.split(' · '):
+        if part in fixed:
+            parts.append(fixed[part])
+        elif part.startswith('округ '):
+            district = part.removeprefix('округ ')
+            parts.append(_DISTRICT_LABELS.get(district, _reachability_text('GEO_DISTRICT', value=district)))
+        elif part.startswith('регион '):
+            parts.append(_reachability_text('GEO_REGION', value=part.removeprefix('регион ')))
+        elif match := re.fullmatch(r'(\d+) город(?:а|ов)?', part):
+            parts.append(_reachability_text('GEO_CITY_COUNT', count=match[1]))
+        elif match := re.fullmatch(r'до (\d+) городов', part):
+            parts.append(_reachability_text('GEO_CITY_LIMIT', count=match[1]))
+        else:
+            parts.append(part)
+    return ' · '.join(parts)
+
+
+def _display_conclusion(value: Any) -> Any:
+    if not isinstance(value, dict) or not value.get('text'):
+        return value
+    key = 'GEO_CONCLUSION_MIXED' if value.get('code') == 'mixed' else 'GEO_CONCLUSION_DETAILS'
+    return {**value, 'text': _reachability_text(key)}
+
+
+def _display_job_result(result: Any) -> Any:
+    if not isinstance(result, dict):
+        return result
+    output = dict(result)
+    if isinstance(output.get('geo'), dict) and isinstance(output['geo'].get('scope_label'), str):
+        output['geo'] = {**output['geo'], 'scope_label': _display_scope_label(output['geo']['scope_label'])}
+    for key in ('summary', 'status'):
+        if isinstance(output.get(key), dict) and output[key].get('conclusion'):
+            output[key] = {**output[key], 'conclusion': _display_conclusion(output[key]['conclusion'])}
+    if isinstance(output.get('note'), str):
+        output['note'] = _display_warning(output['note'])
+    if isinstance(output.get('rechecks'), dict):
+        output['rechecks'] = {
+            key: {**entry, 'error': _display_warning(entry['error'])} if isinstance(entry, dict) and entry.get('error') else entry
+            for key, entry in output['rechecks'].items()
+        }
+    return output
+
+
 _JOB_DERIVED = ('targets', 'probes', 'sni_hosts', 'batch_id')
 
 
 def _job_out(job: Any) -> JobOut:
     """Цели задачи — как TargetOut (без raw_link); пробы и SNI-имена — из тела запроса к API."""
     data = {name: getattr(job, name) for name in JobOut.model_fields if name not in _JOB_DERIVED}
+    data['error_message'] = _display_job_error(data.get('error_code'), data.get('error_message'), data.get('result'))
+    data['result'] = _display_job_result(data.get('result'))
     request = getattr(job, 'request', None)
     request = request if isinstance(request, dict) else {}
     probes = request.get('probes')
@@ -289,7 +483,7 @@ def _batch_out(batch: ReachabilityBatch | Any) -> BatchOut:
         done_targets=batch_done_targets(jobs),
         estimated_kopeks=batch.estimated_kopeks,
         cost_kopeks=batch.cost_kopeks,
-        error_message=batch.error_message,
+        error_message=_display_job_error(None, batch.error_message),
         created_at=batch.created_at,
         started_at=batch.started_at,
         finished_at=batch.finished_at,
@@ -304,7 +498,7 @@ def _batch_preview_out(preview: BatchPreview | Any) -> BatchPreviewResponse:
         chunks=len(preview.chunks),
         cost_kopeks=preview.cost_kopeks,
         estimated_minutes=preview.estimated_minutes,
-        warnings=list(preview.warnings),
+        warnings=[_display_warning(warning) for warning in preview.warnings],
         balance_kopeks=preview.balance_kopeks,
     )
 
@@ -363,12 +557,12 @@ def _configs_out(configs: SubscriptionConfigs) -> SubscriptionConfigsResponse:
         short_uuid=configs.short_uuid,
         configs=[_config_out(index, target) for index, target in enumerate(configs.configs)],
         rejected=[_rejected_out(item) for item in configs.rejected],
-        note=configs.note,
+        note=_display_note(configs.note),
     )
 
 
 def _rejected_out(item) -> RejectedOut:
-    return RejectedOut(reason=item.reason, preview=_rejected_preview(item.raw), detail=getattr(item, 'detail', None))
+    return RejectedOut(reason=item.reason, preview=_rejected_preview(item.raw), detail=_display_note(getattr(item, 'detail', None)))
 
 
 def _preview_out(preview: PreviewResult) -> PreviewResponse:
@@ -379,7 +573,7 @@ def _preview_out(preview: PreviewResult) -> PreviewResponse:
         skipped=SkippedOut(**preview.skipped),
         cost_kopeks=preview.cost_kopeks,
         estimate_is_exact=preview.estimate_is_exact,
-        warnings=preview.warnings,
+        warnings=[_display_warning(warning) for warning in preview.warnings],
         balance_kopeks=preview.balance_kopeks,
         geo=GeoPreviewOut(**preview.geo) if preview.geo else None,
     )
@@ -419,7 +613,12 @@ async def get_status(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> StatusResponse:
     try:
-        return StatusResponse(**await _service().status(db))
+        data = dict(await _service().status(db))
+        if data.get('health_message'):
+            data['health_message'] = _reachability_text('SERVICE_UNHEALTHY')
+        if data.get('reference') and data['reference'].get('error'):
+            data['reference'] = {**data['reference'], 'error': _display_note(data['reference']['error'])}
+        return StatusResponse(**data)
     except Exception as exc:
         raise _http(exc) from exc
 
@@ -427,8 +626,8 @@ async def get_status(
 @router.get('/units', response_model=UnitsResponse)
 async def get_units(
     dpi: str | None = Query(default=None),
-    operator: str | None = Query(default=None, description='операторы через запятую'),
-    region: str | None = Query(default=None, description='округа через запятую, кириллица или код'),
+    operator: str | None = Query(default=None, description=get_texts('fa').t('REACHABILITY_QUERY_OPERATORS')),
+    region: str | None = Query(default=None, description=get_texts('fa').t('REACHABILITY_QUERY_REGIONS')),
     admin: User = Depends(require_permission('reachability:read')),
 ) -> UnitsResponse:
     try:
@@ -494,7 +693,15 @@ async def parse_input(
             for index, item in enumerate(parsed.configs)
         ],
         rejected=[_rejected_out(item) for item in parsed.rejected],
-        sources=[SourceOut(**source) for source in parsed.sources],
+        sources=[
+            SourceOut(**{
+                **source,
+                'label': _reachability_text('SOURCE_LINKS')
+                if source.get('kind') == 'links' and source.get('label') == 'ссылки' else source.get('label'),
+                'note': _display_note(source.get('note')),
+            })
+            for source in parsed.sources
+        ],
     )
 
 
@@ -751,6 +958,9 @@ async def get_summary(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> SummaryResponse:
     try:
-        return SummaryResponse(**await _service().summary(db, dpi=dpi))
+        data = dict(await _service().summary(db, dpi=dpi))
+        if data.get('panel_error'):
+            data['panel_error'] = _reachability_text('PANEL_UNAVAILABLE')
+        return SummaryResponse(**data)
     except Exception as exc:
         raise _http(exc) from exc

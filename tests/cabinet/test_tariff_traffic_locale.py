@@ -37,3 +37,16 @@ async def test_tariff_response_localizes_traffic_without_changing_limits(languag
     assert response['traffic_limit_gb'] == traffic
     assert response['is_unlimited_traffic'] is (traffic == 0)
     assert response['daily_price_kopeks'] == 1500
+
+
+@pytest.mark.asyncio
+async def test_traffic_purchase_restriction_without_language_is_persian():
+    from unittest.mock import AsyncMock
+    from fastapi import HTTPException
+    from app.cabinet.routes.subscription_modules import traffic
+
+    user = SimpleNamespace(language=None, restriction_subscription=True)
+    with pytest.raises(HTTPException) as error:
+        await traffic.purchase_traffic(SimpleNamespace(gb=10), user=user, db=AsyncMock(), subscription_id=None)
+    assert error.value.status_code == 403
+    assert error.value.detail == 'خرید اشتراک برای این حساب محدود شده است'

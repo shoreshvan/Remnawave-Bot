@@ -21,6 +21,7 @@ from app.services.referral_reward_service import format_reward_total
 from app.services.referral_withdrawal_service import referral_withdrawal_service
 from app.states import ReferralWithdrawalStates
 from app.utils.photo_message import edit_or_answer_photo
+from app.utils.formatting import format_toman_number
 from app.utils.user_utils import (
     get_detailed_referral_list,
     get_effective_referral_commission_percent,
@@ -160,15 +161,15 @@ async def show_referral_info(callback: types.CallbackQuery, db_user: User, db: A
             'REFERRAL_REWARD_NEW_USER',
             '• Новый пользователь дополнительно получает: <b>{bonus}</b> при первом пополнении от <b>{minimum}</b>',
         ).format(
-            bonus=texts.format_price(settings.REFERRAL_FIRST_TOPUP_BONUS_KOPEKS),
-            minimum=texts.format_price(settings.REFERRAL_MINIMUM_TOPUP_KOPEKS),
+            bonus=texts.format_price(settings.REFERRAL_FIRST_TOPUP_BONUS_KOPEKS, round_kopeks=False),
+            minimum=texts.format_price(settings.REFERRAL_MINIMUM_TOPUP_KOPEKS, round_kopeks=False),
         )
 
     if not levels_scheme and settings.REFERRAL_INVITER_BONUS_KOPEKS > 0:
         referral_text += '\n' + texts.t(
             'REFERRAL_REWARD_INVITER',
             '• Вы получаете при первом пополнении реферала: <b>{bonus}</b>',
-        ).format(bonus=texts.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS))
+        ).format(bonus=texts.format_price(settings.REFERRAL_INVITER_BONUS_KOPEKS, round_kopeks=False))
 
     if not levels_scheme:
         if settings.REFERRAL_MAX_COMMISSION_PAYMENTS > 0:
@@ -666,8 +667,8 @@ async def create_invite_message(callback: types.CallbackQuery, db_user: User, db
             'REFERRAL_INVITE_BONUS',
             '💎 При первом пополнении от {minimum} ты получишь {bonus} бонусом на баланс!',
         ).format(
-            minimum=texts.format_price(settings.REFERRAL_MINIMUM_TOPUP_KOPEKS),
-            bonus=texts.format_price(settings.REFERRAL_FIRST_TOPUP_BONUS_KOPEKS),
+            minimum=texts.format_price(settings.REFERRAL_MINIMUM_TOPUP_KOPEKS, round_kopeks=False),
+            bonus=texts.format_price(settings.REFERRAL_FIRST_TOPUP_BONUS_KOPEKS, round_kopeks=False),
         )
 
     # Ссылки оборачиваем в <code>: при тапе по <blockquote> для копирования
@@ -731,7 +732,7 @@ async def show_withdrawal_info(callback: types.CallbackQuery, db_user: User, db:
     cooldown_days = settings.REFERRAL_WITHDRAWAL_COOLDOWN_DAYS
 
     # Проверяем возможность вывода
-    can_request, reason, _stats = await referral_withdrawal_service.can_request_withdrawal(db, db_user.id)
+    can_request, reason, _stats = await referral_withdrawal_service.can_request_withdrawal(db, db_user.id, language=db_user.language or 'fa')
 
     text = texts.t('REFERRAL_WITHDRAWAL_TITLE', '💸 <b>Вывод реферального баланса</b>') + '\n\n'
 
@@ -741,7 +742,7 @@ async def show_withdrawal_info(callback: types.CallbackQuery, db_user: User, db:
 
     text += (
         texts.t('REFERRAL_WITHDRAWAL_MIN_AMOUNT', '📊 Минимальная сумма: <b>{amount}</b>').format(
-            amount=texts.format_price(min_amount)
+            amount=texts.format_price(min_amount, round_kopeks=False)
         )
         + '\n'
     )
@@ -776,7 +777,7 @@ async def start_withdrawal_request(callback: types.CallbackQuery, db_user: User,
     texts = get_texts(db_user.language or 'fa')
 
     # Повторная проверка
-    can_request, reason, wd_stats = await referral_withdrawal_service.can_request_withdrawal(db, db_user.id)
+    can_request, reason, wd_stats = await referral_withdrawal_service.can_request_withdrawal(db, db_user.id, language=db_user.language or 'fa')
     if not can_request:
         await callback.answer(reason, show_alert=True)
         return
@@ -790,13 +791,13 @@ async def start_withdrawal_request(callback: types.CallbackQuery, db_user: User,
 
     text = texts.t(
         'REFERRAL_WITHDRAWAL_ENTER_AMOUNT', '💸 Введите сумму для вывода в تومان\n\nДоступно: <b>{amount}</b>'
-    ).format(amount=texts.format_price(available))
+    ).format(amount=texts.format_price(available, round_kopeks=False))
 
     keyboard = types.InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 types.InlineKeyboardButton(
-                    text=texts.t('REFERRAL_WITHDRAWAL_ALL').format(amount=f'{available / 100:.0f}'),
+                    text=texts.t('REFERRAL_WITHDRAWAL_ALL').format(amount=format_toman_number(available)),
                     callback_data=f'referral_withdrawal_amount_{available}',
                 )
             ],
@@ -832,7 +833,7 @@ async def process_withdrawal_amount(message: types.Message, db_user: User, db: A
         if amount_kopeks < min_amount:
             await message.answer(
                 texts.t('REFERRAL_WITHDRAWAL_MIN_ERROR', '❌ Минимальная сумма: {amount}').format(
-                    amount=texts.format_price(min_amount)
+                    amount=texts.format_price(min_amount, round_kopeks=False)
                 )
             )
             return
@@ -840,7 +841,7 @@ async def process_withdrawal_amount(message: types.Message, db_user: User, db: A
         if amount_kopeks > available:
             await message.answer(
                 texts.t('REFERRAL_WITHDRAWAL_INSUFFICIENT', '❌ Недостаточно средств. Доступно: {amount}').format(
-                    amount=texts.format_price(available)
+                    amount=texts.format_price(available, round_kopeks=False)
                 )
             )
             return
@@ -920,7 +921,7 @@ async def process_payment_details(message: types.Message, db_user: User, db: Asy
     text = texts.t('REFERRAL_WITHDRAWAL_CONFIRM_TITLE', '📋 <b>Подтверждение заявки</b>') + '\n\n'
     text += (
         texts.t('REFERRAL_WITHDRAWAL_CONFIRM_AMOUNT', '💰 Сумма: <b>{amount}</b>').format(
-            amount=texts.format_price(amount_kopeks)
+            amount=texts.format_price(amount_kopeks, round_kopeks=False)
         )
         + '\n\n'
     )
@@ -979,7 +980,7 @@ async def confirm_withdrawal_request(callback: types.CallbackQuery, db_user: Use
 
     # Создаём заявку
     request, error = await referral_withdrawal_service.create_withdrawal_request(
-        db, db_user.id, amount_kopeks, payment_details
+        db, db_user.id, amount_kopeks, payment_details, language=db_user.language or 'fa'
     )
 
     if error:
@@ -997,8 +998,11 @@ async def confirm_withdrawal_request(callback: types.CallbackQuery, db_user: Use
     user_id_display = html_escape(str(db_user.telegram_id or db_user.email or f'#{db_user.id}'))
     safe_name = html_escape(db_user.full_name or texts.t('REFERRAL_WITHDRAWAL_NO_NAME', 'Без имени'))
     safe_details = html_escape(payment_details)
-    admin_text = texts.t(
-        'REFERRAL_WITHDRAWAL_ADMIN_NOTIFICATION',
+    notification_service = AdminNotificationService(callback.bot)
+    admin_texts = await notification_service._notification_texts(db)
+    is_persian_admin = (admin_texts.language or '').split('-')[0].lower() == 'fa'
+    admin_text = admin_texts.t(
+        'REFERRAL_WITHDRAWAL_ADMIN_NOTIFICATION_FA_EXACT' if is_persian_admin else 'REFERRAL_WITHDRAWAL_ADMIN_NOTIFICATION',
         """
 🔔 <b>Новая заявка на вывод #{id}</b>
 
@@ -1015,20 +1019,19 @@ async def confirm_withdrawal_request(callback: types.CallbackQuery, db_user: Use
         id=request.id,
         name=safe_name,
         user_id=user_id_display,
-        amount=amount_kopeks / 100,
+        amount=settings.format_price(amount_kopeks, round_kopeks=False) if is_persian_admin else amount_kopeks / 100,
         details=safe_details,
-        analysis=referral_withdrawal_service.format_analysis_for_admin(analysis),
+        analysis=referral_withdrawal_service.format_analysis_for_admin(analysis, language=admin_texts.language),
     )
 
     # Кнопки — по роли получателя: в группе только действия, в личке админа ещё
     # профиль (по id из базы: у callback admin_user_<telegram_id> обработчика нет).
-    notification_service = AdminNotificationService(callback.bot)
     admin_keyboard = get_withdrawal_request_keyboard(
         request.id,
         request.status,
         user_db_id=db_user.id,
         role=notification_service.resolve_recipient_role(),
-        texts=texts,
+        language=admin_texts.language,
     )
 
     try:
@@ -1064,7 +1067,7 @@ async def confirm_withdrawal_request(callback: types.CallbackQuery, db_user: Use
         'Сумма: <b>{amount}</b>\n\n'
         'Ваша заявка будет рассмотрена администрацией. '
         'Мы уведомим вас о результате.',
-    ).format(id=request.id, amount=texts.format_price(amount_kopeks))
+    ).format(id=request.id, amount=texts.format_price(amount_kopeks, round_kopeks=False))
 
     keyboard = types.InlineKeyboardMarkup(
         inline_keyboard=[[types.InlineKeyboardButton(text=texts.BACK, callback_data='menu_referrals')]]

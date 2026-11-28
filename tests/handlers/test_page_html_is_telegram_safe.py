@@ -270,3 +270,27 @@ def test_registration_sends_rules_only_through_the_converter():
     raw_calls = re.findall(r'await get_rules\(', source)
 
     assert len(raw_calls) == 1, 'правила из get_rules() уходят в Telegram мимо _rules_for_telegram'
+
+
+def test_persian_info_page_does_not_use_other_language_text():
+    assert menu._resolve_info_page_text({'ru': 'Русский текст'}, 'fa') == ''
+    assert menu._resolve_info_page_text({'fa': 'متن فارسی', 'ru': 'Русский текст'}, 'fa') == 'متن فارسی'
+    assert menu._resolve_info_page_text({'ru': 'Русский текст'}, 'ru') == 'Русский текст'
+
+
+def test_promo_amount_is_toman_and_preserves_fraction():
+    assert menu._format_rubles(200000) == '2,000 تومان'
+    assert menu._format_rubles(200050) == '2,000.5 تومان'
+
+
+@pytest.mark.asyncio
+async def test_persian_rules_missing_does_not_show_russian(monkeypatch, visible):
+    import app.database.crud.rules as rules_crud
+
+    lookup = AsyncMock(return_value=None)
+    monkeypatch.setattr(rules_crud, 'get_rules_by_language', lookup)
+    callback = _Callback('menu_rules')
+    await menu.show_service_rules(callback, _user('fa'), db=AsyncMock())
+    assert not callback.sent
+    assert 'فارسی' in callback.answer.await_args.args[0]
+    lookup.assert_awaited_once()

@@ -629,3 +629,18 @@ class TestSquadPicker:
         assert response.available is True
         assert [item.uuid for item in response.items] == [VALID_UUID]
         assert response.items[0].members_count == 4
+
+
+def test_grace_admin_validation_errors_are_persian():
+    from fastapi import HTTPException
+    from app.cabinet.routes import admin_grace_access as routes
+
+    config = routes.GraceAccessConfig.model_construct(
+        mode=routes.GraceAccessMode.ACTIVE.value, expired_squad_uuid='', limited_squad_uuid='', external_squad_uuid='',
+        traffic_gb=0, notify_user=True, allowed_services=''
+    )
+    with pytest.raises(HTTPException) as exc:
+        routes._validate_for_mode(config, running_mode=routes.GraceAccessMode.ACTIVE.value)
+    assert 'دسترسی' in exc.value.detail
+    assert 'expired_squad_uuid' in exc.value.detail
+    assert 'required while grace is active' not in exc.value.detail

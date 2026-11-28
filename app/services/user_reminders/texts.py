@@ -34,28 +34,41 @@ class ReminderText(BaseModel):
 
 
 def validate_texts(raw: dict) -> dict[str, dict]:
-    if not isinstance(raw, dict) or DEFAULT_LANGUAGE not in raw:
-        raise ValueError('texts.ru is required')
+    if not isinstance(raw, dict) or not ({'fa', DEFAULT_LANGUAGE} & raw.keys()):
+        raise ValueError('متن فارسی یا متن پیش‌فرض یادآور لازم است.')
     unknown = set(raw) - set(LANGUAGES)
     if unknown:
-        raise ValueError(f'unsupported languages: {sorted(unknown)}')
+        raise ValueError(f'زبان‌های پشتیبانی‌نشده: {", ".join(sorted(unknown))}')
     try:
-        return {lang: ReminderText.model_validate(value).model_dump() for lang, value in raw.items()}
+        validated = {}
+        for language, value in raw.items():
+            try:
+                validated[language] = ReminderText.model_validate(value).model_dump()
+            except ValidationError as error:
+                fields = {'title': 'عنوان', 'body': 'متن', 'button': 'متن دکمه'}
+                issue = error.errors()[0]
+                field = fields.get(issue['loc'][0] if issue['loc'] else '', 'فیلد')
+                limits = {'title': 80, 'body': 1000, 'button': 40}
+                field_key = issue['loc'][0] if issue['loc'] else ''
+                if issue['type'] == 'string_too_long':
+                    raise ValueError(f'{field} زبان {language} نباید بیش از {limits[field_key]} نویسه باشد.') from error
+                raise ValueError(f'{field} زبان {language} نامعتبر یا خالی است.') from error
+        return validated
     except ValidationError as error:
-        raise ValueError(str(error)) from error
+        raise ValueError('متن یادآور نامعتبر است.') from error
 
 
 def validate_button(kind: str, target: str | None, texts: dict) -> None:
     if kind not in BUTTON_KINDS:
-        raise ValueError(f'unknown button kind: {kind}')
+        raise ValueError(f'نوع دکمه پشتیبانی نمی‌شود: {kind}')
     if kind == 'none':
         if target:
-            raise ValueError('button_target must be empty when there is no button')
+            raise ValueError('وقتی دکمه‌ای انتخاب نشده، مقصد دکمه باید خالی باشد.')
         return
-    if not (texts.get(DEFAULT_LANGUAGE) or {}).get('button'):
-        raise ValueError('texts.ru.button is required when there is a button')
+    if not any((texts.get(lang) or {}).get('button') for lang in ('fa', DEFAULT_LANGUAGE)):
+        raise ValueError('برای دکمه، متن فارسی یا متن پیش‌فرض لازم است.')
     if not target:
-        raise ValueError('button_target is required')
+        raise ValueError('مقصد دکمه لازم است.')
     if kind == 'cabinet':
         if (
             not target.startswith('/')
@@ -63,24 +76,28 @@ def validate_button(kind: str, target: str | None, texts: dict) -> None:
             or any(ch.isspace() for ch in target)
             or '\\' in target
         ):
-            raise ValueError('cabinet path must start with a single "/" and contain no spaces')
+            raise ValueError('مسیر کابین باید با یک / شروع شود و فاصله نداشته باشد.')
         return
     parts = urlsplit(target)
     if parts.scheme != 'https' or not parts.netloc:
-        raise ValueError('url must be an https:// link')
+        raise ValueError('نشانی دکمه باید یک لینک معتبر https:// باشد.')
 
 
 def _language(language: str | None) -> str:
-    return (language or DEFAULT_LANGUAGE).split('-')[0].split('_')[0].lower()
+    return (language or 'fa').split('-')[0].split('_')[0].lower()
 
 
 def pick_text(texts: dict, language: str | None) -> dict:
-    base = texts[DEFAULT_LANGUAGE]
-    chosen = texts.get(_language(language)) or base
+    base = texts.get(DEFAULT_LANGUAGE) or texts['fa']
+    language_code = _language(language)
+    if language_code == 'fa' and not texts.get('fa'):
+        raise ValueError('متن فارسی این یادآور ثبت نشده است.')
+    chosen = texts.get(language_code) or base
     return {
         'title': chosen['title'],
         'body': chosen['body'],
-        'button': chosen.get('button') or base.get('button'),
+        'button': chosen.get('button') if language_code == 'fa' and chosen is not base
+        else chosen.get('button') or base.get('button'),
     }
 
 

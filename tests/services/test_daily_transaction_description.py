@@ -101,3 +101,22 @@ def test_promo_bonus_history_preserves_code(persian):
 ])
 def test_gift_receipt_history_is_persian(stored, expected, persian):
     assert localize_transaction_description(stored, 'fa') == expected
+
+
+def test_classic_purchase_history_is_persian(persian):
+    assert localize_transaction_description('Покупка подписки на 30 дней', 'fa') == 'خرید اشتراک به مدت 30 روز'
+
+
+@pytest.mark.parametrize(('stored', 'expected'), [
+    ("Переход на суточный тариф 'ویژه'", "تغییر به تعرفهٔ روزانهٔ 'ویژه'"),
+    ("Переход на тариф 'ویژه' (доплата за 15 дней) (скидка 10%)",
+     "تغییر به تعرفهٔ 'ویژه' (پرداخت اضافی برای 15 روز) (تخفیف ⁦10%⁩)"),
+])
+def test_cabinet_switch_legacy_description(stored, expected, persian):
+    assert localize_transaction_description(stored, 'fa') == expected
+
+
+def test_legacy_cabinet_traffic_upgrade_is_persian(persian):
+    assert localize_transaction_description('Traffic upgrade from 10GB to 20GB', 'fa') == (
+        'ارتقای ترافیک از 10 گیگ به 20 گیگ'
+    )

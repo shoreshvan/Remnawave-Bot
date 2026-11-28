@@ -419,3 +419,26 @@ async def test_saving_template_with_legacy_placeholder_is_allowed(monkeypatch):
     data = routes.EmailTemplateUpdate(subject='x', body_html='<p>До {new_end_date}, {service_name}</p>')
     await routes.update_template('subscription_renewed', 'ru', data, admin=SimpleNamespace(id=1), db=None)
     assert saved['body_html'] == data.body_html
+
+
+@pytest.mark.asyncio
+async def test_email_editor_persian_errors_and_no_unknown_language_fallback(monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from app.cabinet.routes import admin_email_templates as routes
+    from app.cabinet.services.email_service import email_service
+
+    admin = SimpleNamespace(id=1, language='fa', email='admin@example.com')
+    invalid = routes.EmailTemplateUpdate(subject='x', body_html='<p>{unknown_var}</p>')
+    with pytest.raises(HTTPException) as exc:
+        await routes.update_template('subscription_renewed', 'fa', invalid, admin=admin, db=None)
+    assert 'متغیرهای ناشناخته' in exc.value.detail and '{unknown_var}' in exc.value.detail
+    with pytest.raises(HTTPException) as exc:
+        await routes.preview_template('subscription_renewed', routes.EmailTemplatePreviewRequest(language='zz'), _admin=admin)
+    assert 'زبان انتخاب‌شده معتبر نیست' in exc.value.detail
+    monkeypatch.setattr(email_service, 'is_configured', lambda: False)
+    with pytest.raises(HTTPException) as exc:
+        await routes.send_test_email('subscription_renewed', routes.EmailTemplateSendTestRequest(), admin=admin, db=None)
+    assert 'SMTP' in exc.value.detail and 'تنظیمات' in exc.value.detail
+    assert routes.EmailTemplatePreviewRequest().language == 'fa'
+    assert routes.EmailTemplateSendTestRequest().language == 'fa'

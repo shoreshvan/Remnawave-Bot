@@ -82,6 +82,16 @@ def test_placeholders_consistent_across_locales(locales):
                 assert ru_ph == ['{price:.2f}'] and ph == ['{price:,.0f}']
                 assert '12,345' in val.format(price=12345)
                 continue
+            if lang == 'fa' and key in {
+                'ADMIN_WITHDRAWAL_UI_003', 'ADMIN_WITHDRAWAL_UI_004', 'ADMIN_WITHDRAWAL_UI_005',
+                'ADMIN_WITHDRAWAL_UI_006', 'ADMIN_WITHDRAWAL_UI_010', 'ADMIN_WITHDRAWAL_UI_013',
+                'ADMIN_WITHDRAWAL_UI_018',
+            }:
+                # Persian receives exact, already-formatted toman values.
+                assert sorted(name for _, name, _, _ in Formatter().parse(val) if name) == sorted(
+                    name for _, name, _, _ in Formatter().parse(ru_val) if name
+                )
+                continue
             if ph != ru_ph:
                 problems.append(f'{key} [{lang}]: ru={ru_ph} vs {lang}={ph}')
     assert not problems, 'Placeholder mismatches (would break .format()):\n' + '\n'.join(problems[:25])

@@ -2707,7 +2707,7 @@ async def prompt_auto_sync_schedule(
     db: AsyncSession,
     state: FSMContext,
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     status = remnawave_sync_service.get_status()
     current_schedule = ', '.join(t.strftime('%H:%M') for t in status.times) if status.times else '—'
 
@@ -2840,14 +2840,14 @@ async def save_auto_sync_schedule(
     db: AsyncSession,
     state: FSMContext,
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     text = (message.text or '').strip()
     data = await state.get_data()
 
-    if text.lower() in {'отмена', 'cancel'}:
+    if text.lower() in {'отмена', 'cancel', 'لغو'}:
         await state.clear()
         status = remnawave_sync_service.get_status()
-        view_text, keyboard = _build_auto_sync_view(status, language=db_user.language)
+        view_text, keyboard = _build_auto_sync_view(status, language=db_user.language or 'fa')
         message_id = data.get('auto_sync_message_id')
         chat_id = data.get('auto_sync_message_chat_id', message.chat.id)
         if message_id:
@@ -2887,7 +2887,7 @@ async def save_auto_sync_schedule(
     await db.commit()
 
     status = remnawave_sync_service.get_status()
-    view_text, keyboard = _build_auto_sync_view(status, language=db_user.language)
+    view_text, keyboard = _build_auto_sync_view(status, language=db_user.language or 'fa')
     message_id = data.get('auto_sync_message_id')
     chat_id = data.get('auto_sync_message_chat_id', message.chat.id)
 

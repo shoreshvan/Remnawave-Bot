@@ -15,6 +15,7 @@ from app.database.database import AsyncSessionLocal
 from app.database.models import SubscriptionStatus
 from app.keyboards.inline import get_back_keyboard
 from app.localization.texts import get_texts
+from app.services.contests.display import contest_display_name
 from app.services.contests import (
     ContestAttemptService,
     get_game_strategy,
@@ -90,7 +91,7 @@ async def _reply_not_eligible(callback: types.CallbackQuery, language: str):
 
 async def _build_contests_menu_view(db: AsyncSession, db_user) -> tuple[str, types.InlineKeyboardMarkup] | None:
     """Build the contests menu (text, keyboard). Returns None if the user is not eligible."""
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     active_subs = await get_active_subscriptions_by_user_id(db, db_user.id)
     # For eligibility: pick best non-daily subscription (most days left)
@@ -113,7 +114,7 @@ async def _build_contests_menu_view(db: AsyncSession, db_user) -> tuple[str, typ
 
     buttons = []
     for tpl_slug, rnd in unique_templates.items():
-        title = rnd.template.name if rnd.template else tpl_slug
+        title = contest_display_name(rnd.template, db_user.language or 'fa') if rnd.template else tpl_slug
         buttons.append(
             [
                 types.InlineKeyboardButton(
@@ -148,7 +149,7 @@ async def open_contests_menu_message(message: types.Message, db_user, db: AsyncS
     if not db_user:
         return
     view = await _build_contests_menu_view(db, db_user)
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     if view is None:
         await message.answer(
             texts.t('CONTEST_NOT_ELIGIBLE', 'Игры доступны только с активной или триальной подпиской.')
@@ -182,7 +183,7 @@ async def show_contests_menu(callback: types.CallbackQuery, db_user, db: AsyncSe
 
     view = await _build_contests_menu_view(db, db_user)
     if view is None:
-        await _reply_not_eligible(callback, db_user.language)
+        await _reply_not_eligible(callback, db_user.language or 'fa')
         return
     text, keyboard = view
     await callback.message.edit_text(text, reply_markup=keyboard)
@@ -193,7 +194,7 @@ async def show_contests_menu(callback: types.CallbackQuery, db_user, db: AsyncSe
 @error_handler
 async def play_contest(callback: types.CallbackQuery, state: FSMContext, db_user, db: AsyncSession):
     """Start playing a specific contest."""
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     active_subs = await get_active_subscriptions_by_user_id(db, db_user.id)
     # For eligibility: pick best non-daily subscription (most days left)
@@ -201,7 +202,7 @@ async def play_contest(callback: types.CallbackQuery, state: FSMContext, db_user
     eligible = non_daily or active_subs
     subscription = max(eligible, key=lambda s: s.days_left) if eligible else None
     if not _user_allowed(subscription):
-        await _reply_not_eligible(callback, db_user.language)
+        await _reply_not_eligible(callback, db_user.language or 'fa')
         return
 
     # Rate limit check
@@ -267,7 +268,7 @@ async def play_contest(callback: types.CallbackQuery, state: FSMContext, db_user
         render_result = strategy.render(
             round_id=round_obj.id,
             payload=round_obj.payload or {},
-            language=db_user.language,
+            language=db_user.language or 'fa',
         )
 
         # For text input games, create pending attempt and set FSM state
@@ -287,7 +288,7 @@ async def play_contest(callback: types.CallbackQuery, state: FSMContext, db_user
 @error_handler
 async def handle_pick(callback: types.CallbackQuery, db_user, db: AsyncSession):
     """Handle button pick in contest games."""
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     # Rate limit check
     if not _check_rate_limit(db_user.id, 'contest_pick', limit=1, window_seconds=3):
@@ -342,7 +343,7 @@ async def handle_pick(callback: types.CallbackQuery, db_user, db: AsyncSession):
             round_obj=round_obj,
             user_id=db_user.id,
             pick=pick,
-            language=db_user.language,
+            language=db_user.language or 'fa',
         )
 
         await callback.answer(result.message, show_alert=True)
@@ -352,7 +353,7 @@ async def handle_pick(callback: types.CallbackQuery, db_user, db: AsyncSession):
 @error_handler
 async def handle_text_answer(message: types.Message, state: FSMContext, db_user, db: AsyncSession):
     """Handle text answer in contest games."""
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     data = await state.get_data()
     round_id = data.get('contest_round_id')
@@ -367,7 +368,7 @@ async def handle_text_answer(message: types.Message, state: FSMContext, db_user,
         if not round_obj:
             await message.answer(
                 texts.t('CONTEST_ROUND_FINISHED', 'Раунд завершён.'),
-                reply_markup=get_back_keyboard(db_user.language),
+                reply_markup=get_back_keyboard(db_user.language or 'fa'),
             )
             await state.clear()
             return
@@ -379,12 +380,12 @@ async def handle_text_answer(message: types.Message, state: FSMContext, db_user,
             round_obj=round_obj,
             user_id=db_user.id,
             text_answer=text_answer,
-            language=db_user.language,
+            language=db_user.language or 'fa',
         )
 
         await message.answer(
             result.message,
-            reply_markup=get_back_keyboard(db_user.language),
+            reply_markup=get_back_keyboard(db_user.language or 'fa'),
         )
 
     await state.clear()

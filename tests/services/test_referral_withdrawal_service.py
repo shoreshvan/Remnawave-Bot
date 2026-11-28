@@ -16,7 +16,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from app.config import settings
 from app.services.referral_withdrawal_service import ReferralWithdrawalService, _json_default
+from tests.fixtures.persian import persian  # noqa: F401
 
 
 @pytest.mark.asyncio
@@ -201,3 +203,45 @@ async def test_create_rejects_non_positive_amount(monkeypatch):
     assert request is None
     assert error
     db.add.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_persian_withdrawal_minimum_preserves_toman_amount(monkeypatch, persian):
+    service = ReferralWithdrawalService()
+    monkeypatch.setattr(type(settings), 'is_referral_withdrawal_enabled', lambda self: True)
+    monkeypatch.setattr(settings, 'REFERRAL_WITHDRAWAL_MIN_AMOUNT_KOPEKS', 200050)
+    stats = {'available_total': 100025}
+
+    allowed, reason, result_stats = await service.can_request_withdrawal(AsyncMock(), 1, stats=stats, language='fa')
+
+    assert not allowed
+    assert '2٬000.5 تومان' in reason
+    assert '1٬000.25 تومان' in reason
+    assert result_stats is stats
+
+
+@pytest.mark.asyncio
+async def test_create_passes_user_language_to_eligibility_check(monkeypatch):
+    service = ReferralWithdrawalService()
+    check = AsyncMock(return_value=(False, 'unavailable', {}))
+    monkeypatch.setattr(service, 'can_request_withdrawal', check)
+    db = AsyncMock()
+
+    request, error = await service.create_withdrawal_request(db, 1, 200000, 'card', language='en')
+
+    assert request is None and error == 'unavailable'
+    check.assert_awaited_once_with(db, 1, language='en')
+
+
+def test_admin_analysis_formats_exact_persian_amounts(persian):
+    analysis = {'details': {
+        'balance_stats': {'total_earned': 200050, 'own_deposits': 100025, 'spending': 0, 'withdrawn': 30000},
+        'referral_deposits': {'paying_referrals': 1, 'total_deposits': 2, 'total_amount': 100025},
+        'suspicious_referrals': [{'name': 'کاربر', 'deposits_count': 1, 'deposits_total': 200050, 'flags': []}],
+        'earnings_by_reason': {'referral_commission': {'count': 1, 'total': 100025}},
+    }}
+    result = ReferralWithdrawalService().format_analysis_for_admin(analysis, 'fa')
+    assert '2٬000.5 تومان' in result
+    assert '1٬000.25 تومان' in result
+    assert '300 تومان' in result
+    assert '₽' not in result

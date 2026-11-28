@@ -1346,7 +1346,7 @@ class BotConfigurationService:
                 get_texts().t('SETTINGS_HINT_DISPLAY_NAME_BANNED_KEYWORDS_DESCRIPTION', 'Список слов и фрагментов, при наличии которых в отображаемом имени пользователь будет заблокирован.')
             ),
             'format': get_texts().t('SETTINGS_HINT_DISPLAY_NAME_BANNED_KEYWORDS_FORMAT', 'Перечислите ключевые слова через запятую или с новой строки.'),
-            'example': 'support, security, служебн',
+            'example': get_texts().t('SETTINGS_HINT_DISPLAY_NAME_BANNED_KEYWORDS_EXAMPLE', 'support, security, служебн'),
             'warning': get_texts().t('SETTINGS_HINT_DISPLAY_NAME_BANNED_KEYWORDS_WARNING', 'Слишком агрессивные фильтры могут блокировать добросовестных пользователей.'),
             'dependencies': get_texts().t('SETTINGS_HINT_DISPLAY_NAME_BANNED_KEYWORDS_DEPENDENCIES', 'Фильтр отображаемых имен'),
         },

@@ -43,3 +43,15 @@ async def test_referral_fractional_reward_is_exact_with_missing_language():
     context = service.send_notification.await_args.kwargs['context']
     assert context['formatted_bonus'] == '123.45 تومان'
     assert context['formatted_reward'] == '123.45 تومان + 2 روز اشتراک'
+
+
+@pytest.mark.asyncio
+async def test_default_ban_reason_is_persian_when_language_missing(monkeypatch):
+    from app.config import settings
+    from app.localization.texts import get_texts
+
+    monkeypatch.setattr(settings, 'DEFAULT_LANGUAGE', 'ru')
+    service = NotificationDeliveryService()
+    service.send_notification = AsyncMock(return_value=True)
+    await service.notify_ban(SimpleNamespace(language=None))
+    assert service.send_notification.await_args.kwargs['context']['reason'] == get_texts('fa').t('NOTIFY_DEFAULT_BAN_REASON')

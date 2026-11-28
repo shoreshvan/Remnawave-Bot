@@ -17,6 +17,7 @@ from app.database.crud.info_pages import (
     update_info_page,
 )
 from app.database.models import FaqPage, FaqSetting, User
+from app.localization.texts import get_texts
 from app.services.faq_service import FaqService
 
 from ..dependencies import get_cabinet_db, require_permission
@@ -52,7 +53,7 @@ async def list_all_info_pages(
         logger.exception('Failed to list info pages')
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail='Failed to load info pages',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_INFO_PAGES_LOAD_FAILED', 'Failed to load info pages'),
         )
 
 
@@ -83,7 +84,7 @@ async def update_legacy_faq(
 ) -> LegacyFaqResponse:
     page = await get_faq_page_by_id(db, page_id)
     if page is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='FAQ page not found')
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_LEGAL_PAGES_FAQ_PAGE_NOT_FOUND', 'FAQ page not found'))
     page = await FaqService.update_page(db, page, **request.model_dump())
     setting = await FaqService.get_setting(db, page.language, fallback=False)
     return LegacyFaqResponse.model_validate(page).model_copy(
@@ -102,7 +103,7 @@ async def get_info_page_detail(
     if not page:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Info page not found',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_INFO_PAGES_NOT_FOUND', 'Info page not found'),
         )
     return InfoPageResponse.model_validate(page)
 
@@ -133,13 +134,13 @@ async def create_page(
     except IntegrityError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail='An info page with this slug already exists',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_INFO_PAGES_SLUG_EXISTS', 'An info page with this slug already exists'),
         )
     except Exception:
         logger.exception('Failed to create info page')
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail='Failed to create info page',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_INFO_PAGES_CREATE_FAILED', 'Failed to create info page'),
         )
 
     return InfoPageResponse.model_validate(page)
@@ -157,7 +158,7 @@ async def update_page(
     if not existing:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Info page not found',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_INFO_PAGES_NOT_FOUND', 'Info page not found'),
         )
 
     try:
@@ -171,19 +172,19 @@ async def update_page(
     except IntegrityError:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail='An info page with this slug already exists',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_INFO_PAGES_SLUG_EXISTS', 'An info page with this slug already exists'),
         )
     except Exception:
         logger.exception('Failed to update info page', page_id=page_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail='Failed to update info page',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_INFO_PAGES_UPDATE_FAILED', 'Failed to update info page'),
         )
 
     if not page:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Info page not found after update',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_INFO_PAGES_NOT_FOUND_AFTER_UPDATE', 'Info page not found after update'),
         )
     return InfoPageResponse.model_validate(page)
 
@@ -199,7 +200,7 @@ async def remove_page(
     if not existing:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Info page not found',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_INFO_PAGES_NOT_FOUND', 'Info page not found'),
         )
 
     try:
@@ -208,7 +209,7 @@ async def remove_page(
         logger.exception('Failed to delete info page', page_id=page_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail='Failed to delete info page',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_INFO_PAGES_DELETE_FAILED', 'Failed to delete info page'),
         )
 
 
@@ -225,7 +226,7 @@ async def reorder_pages(
         logger.exception('Failed to reorder info pages')
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail='Failed to reorder info pages',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_INFO_PAGES_REORDER_FAILED', 'Failed to reorder info pages'),
         )
 
 
@@ -240,7 +241,7 @@ async def toggle_active(
     if not existing:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Info page not found',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_INFO_PAGES_NOT_FOUND', 'Info page not found'),
         )
 
     try:
@@ -249,12 +250,12 @@ async def toggle_active(
         logger.exception('Failed to toggle info page active status', page_id=page_id)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail='Failed to toggle active status',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_INFO_PAGES_TOGGLE_FAILED', 'Failed to toggle active status'),
         )
 
     if not page:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Info page not found after toggle',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_INFO_PAGES_NOT_FOUND_AFTER_TOGGLE', 'Info page not found after toggle'),
         )
     return InfoPageResponse.model_validate(page)

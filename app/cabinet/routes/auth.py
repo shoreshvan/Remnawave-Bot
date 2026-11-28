@@ -364,7 +364,13 @@ async def _require_legal_consent(
     рисует чекбоксы и повторяет запрос. Пустой список = гейт выключен или показывать
     нечего, тогда регистрация идёт как раньше.
     """
-    requirement = await legal_consent_service.get_requirement(db, language)
+    try:
+        requirement = await legal_consent_service.get_requirement(db, language)
+    except legal_consent_service.PersianLegalDocumentUnavailable as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={'code': 'legal_translation_unavailable', 'message': get_texts('fa').t('CABINET_LEGAL_FA_MISSING'), 'document': error.document},
+        ) from error
     if not requirement.required:
         return []
 
@@ -1292,8 +1298,8 @@ async def register_email(
     Sends verification email to the provided address.
     If the email belongs to another active user, offers account merge.
     """
-    await require_email_auth_enabled(db, language=user.language)
-    texts = get_texts(user.language)
+    await require_email_auth_enabled(db, language=user.language or 'fa')
+    texts = get_texts(user.language or 'fa')
     # Rate limit
     client_ip = get_client_ip(raw_request)
     if await RateLimitCache.is_ip_rate_limited(client_ip, 'email_register', limit=5, window=60, fail_closed=True):
@@ -1647,7 +1653,7 @@ async def register_email_standalone(
 
     # Согласие проверяем ДО создания: иначе аккаунт уже есть, а галочки нет.
     consent_documents = await _require_legal_consent(
-        db, accepted=request.accepted_legal_documents, language=request.language or 'ru'
+        db, accepted=request.accepted_legal_documents, language=request.language or 'fa'
     )
 
     # Создать пользователя
@@ -1687,7 +1693,7 @@ async def register_email_standalone(
         await _issue_verification_email(
             db,
             user,
-            language=user.language or request.language or 'ru',
+            language=user.language or request.language or 'fa',
             username=user.first_name or 'User',
         )
 
@@ -1784,8 +1790,8 @@ async def resend_verification(
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Resend verification email."""
-    await require_email_auth_enabled(db, language=user.language)
-    texts = get_texts(user.language)
+    await require_email_auth_enabled(db, language=user.language or 'fa')
+    texts = get_texts(user.language or 'fa')
     if not user.email:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1798,7 +1804,7 @@ async def resend_verification(
             detail=texts.t('CABINET_AUTH_EMAIL_ALREADY_VERIFIED', 'Email is already verified'),
         )
 
-    sent = await _issue_verification_email(db, user, language=user.language or 'ru', username=user.first_name)
+    sent = await _issue_verification_email(db, user, language=user.language or 'fa', username=user.first_name)
     if not sent:
         if not settings.is_cabinet_email_verification_enabled():
             raise HTTPException(
@@ -1842,7 +1848,7 @@ async def resend_verification_public(
     user = result.scalar_one_or_none()
 
     if user and not user.email_verified:
-        await _issue_verification_email(db, user, language=user.language or 'ru', username=user.first_name)
+        await _issue_verification_email(db, user, language=user.language or 'fa', username=user.first_name)
 
     return {'message': get_texts(get_request_language(raw_request)).t(
         'CABINET_EMAIL_RESEND_PUBLIC_RESULT',

@@ -18,6 +18,25 @@ def localize_transaction_description(description: str | None, language: str, pay
             'TARIFF_PURCHASE_ADMIN_TRANSACTION_DESCRIPTION', 'Покупка тарифа {tariff} на {days} дней (администратор)'
         ).format(tariff=purchase[1], days=purchase[2])
     if (language or 'fa') == 'fa':
+        switch_receipt = re.fullmatch(
+            r"Переход (на суточный тариф|с суточного на тариф|на тариф) '(.+)'"
+            r"(?: \((?:доплата за )?([0-9]+) дней\))?(?: \(скидка ([0-9]+(?:\.[0-9]+)?)%\))?",
+            description, re.DOTALL,
+        )
+        if switch_receipt and (switch_receipt[1] == 'на суточный тариф' or switch_receipt[4]):
+            kind, name, days, discount = switch_receipt.groups()
+            if kind == 'на суточный тариф':
+                key = 'CABINET_TARIFF_SWITCH_DESC_TO_DAILY'
+            elif kind == 'с суточного на тариф':
+                key = 'CABINET_TARIFF_SWITCH_DESC_FROM_DAILY'
+            elif days:
+                key = 'CABINET_TARIFF_SWITCH_DESC_UPGRADE'
+            else:
+                key = 'CABINET_TARIFF_SWITCH_DESC_FREE'
+            result = get_texts('fa').t(key).format(name=name, days=days)
+            if discount:
+                result += get_texts('fa').t('CABINET_TARIFF_SWITCH_DESC_DISCOUNT_SUFFIX').format(percent=discount)
+            return result
         traffic = re.fullmatch(r'Переключение трафика с (\d+)GB на (\d+)GB(?: за (\d+) дн\.)?', description)
         if traffic:
             result = get_texts('fa').t('MINIAPP_TRANSACTION_TRAFFIC_SWITCH').format(old=traffic[1], new=traffic[2])
@@ -37,6 +56,9 @@ def localize_transaction_description(description: str | None, language: str, pay
             )
             return result + (f' -> {legacy_gift[3]}' if legacy_gift[3] else '')
         legacy_receipts = (
+            (r'Traffic upgrade from (?P<current>[0-9]+)GB to (?P<new>[0-9]+)GB', 'CABINET_TRAFFIC_UPGRADE_DESCRIPTION'),
+            (r'Покупка подписки на (?P<days>[0-9]+) дней', 'SUBSCRIPTION_PURCHASE_DAYS_DESCRIPTION'),
+            (r'Adding countries(?: to subscription)?: (?P<servers>.+)', 'CABINET_COUNTRIES_TRANSACTION'),
             (r'Добавление серверов: (?P<servers>.+) за (?P<days>[0-9]+) дн\.', 'MINIAPP_TRANSACTION_SERVERS_ADDED'),
             (r'Изменение списка серверов', 'MINIAPP_TRANSACTION_SERVERS_CHANGED'),
             (r'Бонус по промокоду (?P<code>.+)', 'PROMOCODE_BALANCE_LEDGER'),

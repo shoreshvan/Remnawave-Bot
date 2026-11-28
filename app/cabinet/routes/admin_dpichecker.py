@@ -14,8 +14,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.models import User
+from app.localization.texts import get_texts
 from app.external.dpichecker_api import DpiCheckerAPIError, DpiCheckerGatewayError
-from app.services.dpichecker.errors import ActionNotFound, DpiCheckerDisabled, LaunchRefused, human_error
+from app.services.dpichecker.errors import ActionNotFound, DpiCheckerDisabled, LaunchRefused
 from app.services.dpichecker.service import DpiCheckerService, dpichecker_service
 from app.services.dpichecker.targets import PanelTargetError
 from app.services.permission_service import PermissionService
@@ -65,6 +66,13 @@ GATEWAY_DETAIL = (
 KEY_PROBLEM_CODES = frozenset(
     {'invalid_api_key', 'missing_api_key', 'ip_not_allowed', 'api_not_unlocked', 'account_banned'}
 )
+DPI_ERROR_CODES = frozenset({
+    'invalid_api_key', 'missing_api_key', 'ip_not_allowed', 'api_not_unlocked', 'account_banned',
+    'insufficient_balance', 'invalid_request', 'invalid_location', 'invalid_pops', 'too_many_resources',
+    'private_target', 'blacklisted', 'not_found', 'not_cancellable', 'not_resubmittable',
+    'idempotency_conflict', 'idempotency_in_flight', 'rate_limited', 'quota_exceeded',
+    'maintenance', 'bot_unavailable', 'internal',
+})
 CHEREMSHA_MAX = 20
 REFUSAL_STATUSES = frozenset({400, 402, 403, 404, 409, 429})
 
@@ -74,27 +82,49 @@ def _service() -> DpiCheckerService:
 
 
 def _http(exc: Exception) -> HTTPException:
-    """Единственное место перевода исключений домена в HTTP-ответы."""
+    """Map service failures to localized admin-facing messages."""
+    texts = get_texts('fa')
+
+    def msg(key: str) -> str:
+        return texts.t('CABINET_DPICHECKER_ERROR_' + key, '')
+
     if isinstance(exc, HTTPException):
         return exc
     if isinstance(exc, DpiCheckerDisabled):
-        return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, exc.reason)
+        return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, msg('MISSING_API_KEY' if 'API' in exc.reason else 'DISABLED'))
     if isinstance(exc, ActionNotFound):
-        return HTTPException(status.HTTP_404_NOT_FOUND, 'Не найдено')
-    if isinstance(exc, LaunchRefused | DpiCheckerAPIError) and exc.code in KEY_PROBLEM_CODES:
-        text = exc.message if isinstance(exc, LaunchRefused) else human_error(exc)
-        return HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, text)
-    if isinstance(exc, LaunchRefused):
-        code = exc.status if exc.status in REFUSAL_STATUSES else status.HTTP_400_BAD_REQUEST
-        return HTTPException(code, exc.message)
-    if isinstance(exc, PanelTargetError | ValueError):
-        return HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
+        return HTTPException(status.HTTP_404_NOT_FOUND, msg('ACTION_NOT_FOUND'))
     if isinstance(exc, DpiCheckerGatewayError):
-        return HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, GATEWAY_DETAIL)
-    if isinstance(exc, DpiCheckerAPIError):
-        return HTTPException(status.HTTP_502_BAD_GATEWAY, human_error(exc))
+        return HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, msg('GATEWAY'))
+    if isinstance(exc, LaunchRefused | DpiCheckerAPIError):
+        key = exc.code.upper() if exc.code in DPI_ERROR_CODES else 'UNKNOWN'
+        detail = msg(key)
+        if exc.rejected:
+            detail += ': ' + ', '.join(exc.rejected[:10])
+        if exc.code in KEY_PROBLEM_CODES:
+            http_status = status.HTTP_503_SERVICE_UNAVAILABLE
+        elif isinstance(exc, LaunchRefused):
+            http_status = exc.status if exc.status in REFUSAL_STATUSES else status.HTTP_400_BAD_REQUEST
+        else:
+            http_status = status.HTTP_502_BAD_GATEWAY
+        return HTTPException(http_status, detail)
+    if isinstance(exc, PanelTargetError | ValueError):
+        detail = str(exc)
+        if 'нет подписки' in detail or 'Не выбрана подписка' in detail:
+            key = 'SUBSCRIPTION_MISSING'
+        elif 'нет ключей' in detail:
+            key = 'KEYS_MISSING'
+        elif 'хосты не найдены' in detail:
+            key = 'HOSTS_MISSING'
+        elif 'ноды не найдены' in detail:
+            key = 'NODES_MISSING'
+        elif 'Для VPN нужны ключи' in detail:
+            key = 'VPN_KEYS_REQUIRED'
+        else:
+            key = 'INVALID_INPUT'
+        return HTTPException(status.HTTP_400_BAD_REQUEST, msg(key))
     logger.error('Неожиданная ошибка раздела DPI//CHECKER', error=str(exc)[:300], error_type=type(exc).__name__)
-    return HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, 'Внутренняя ошибка')
+    return HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, msg('INTERNAL_LOCAL'))
 
 
 async def _audit(db: AsyncSession, admin: User, action: str, resource_id: int, details: dict) -> None:
@@ -444,7 +474,7 @@ async def signed_download(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> Response:
     if not _verify_media_token(f'dpichecker:{kind}:{action_id}', token):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Файл не найден')
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=get_texts('fa').t('CABINET_DPICHECKER_ERROR_FILE_NOT_FOUND', ''))
     try:
         method = _service().report_csv if kind == 'report' else _service().noisy_csv
         data, content_type = await method(db, action_id)
@@ -464,7 +494,7 @@ async def signed_download(
 
 @router.get('/cheremsha')
 async def cheremsha(
-    resource: str = Query(min_length=1, max_length=4000, description='до 20 доменов/IP через запятую'),
+    resource: str = Query(min_length=1, max_length=4000, description='حداکثر ۲۰ دامنه یا نشانی IP، جداشده با ویرگول'),
     admin: User = Depends(require_permission('dpichecker:read')),
 ) -> dict:
     items = [item.strip() for item in resource.replace('\n', ',').split(',') if item.strip()][:CHEREMSHA_MAX]
@@ -481,7 +511,7 @@ async def ip_lookup(
     try:
         address = str(ipaddress.ip_address(ip.strip()))
     except ValueError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, 'Нужен IP-адрес') from exc
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, get_texts('fa').t('CABINET_DPICHECKER_ERROR_IP_REQUIRED', '')) from exc
     try:
         return await _service().ip_lookup(address, bgp=bgp)
     except Exception as exc:

@@ -34,6 +34,12 @@ PRIVACY_POLICY = 'privacy_policy'
 KNOWN_DOCUMENTS: tuple[str, ...] = (PUBLIC_OFFER, PRIVACY_POLICY)
 
 
+class PersianLegalDocumentUnavailable(Exception):
+    def __init__(self, document: str):
+        self.document = document
+        super().__init__(document)
+
+
 @dataclass(slots=True)
 class LegalConsentRequirement:
     """Что кабинет должен показать на экране первой авторизации."""
@@ -48,15 +54,25 @@ async def _document_is_available(db: AsyncSession, document: str, language: str)
     if document == PUBLIC_OFFER:
         if not is_visible_in_web(settings.PUBLIC_OFFER_DISPLAY_MODE):
             return False
-        offer = await PublicOfferService.get_offer(db, PublicOfferService.normalize_language(language), fallback=True)
+        lang = PublicOfferService.normalize_language(language)
+        offer = await PublicOfferService.get_offer(db, lang, fallback=lang != 'fa')
+        if lang == 'fa' and not (offer and (offer.content or '').strip()):
+            default_lang = PublicOfferService.normalize_language(settings.DEFAULT_LANGUAGE)
+            default = await PublicOfferService.get_offer(db, default_lang, fallback=False) if default_lang != 'fa' else None
+            if default and (default.content or '').strip():
+                raise PersianLegalDocumentUnavailable(document)
         return bool(offer and (offer.content or '').strip())
 
     if document == PRIVACY_POLICY:
         if not is_visible_in_web(settings.PRIVACY_POLICY_DISPLAY_MODE):
             return False
-        policy = await PrivacyPolicyService.get_policy(
-            db, PrivacyPolicyService.normalize_language(language), fallback=True
-        )
+        lang = PrivacyPolicyService.normalize_language(language)
+        policy = await PrivacyPolicyService.get_policy(db, lang, fallback=lang != 'fa')
+        if lang == 'fa' and not (policy and (policy.content or '').strip()):
+            default_lang = PrivacyPolicyService.normalize_language(settings.DEFAULT_LANGUAGE)
+            default = await PrivacyPolicyService.get_policy(db, default_lang, fallback=False) if default_lang != 'fa' else None
+            if default and (default.content or '').strip():
+                raise PersianLegalDocumentUnavailable(document)
         return bool(policy and (policy.content or '').strip())
 
     return False
@@ -72,6 +88,8 @@ async def get_requirement(db: AsyncSession, language: str = 'ru') -> LegalConsen
         try:
             if await _document_is_available(db, document, language):
                 documents.append(document)
+        except PersianLegalDocumentUnavailable:
+            raise
         except Exception as error:  # pragma: no cover - defensive
             # Сбой чтения документа не должен закрывать вход в кабинет: без документа
             # галочки по нему просто не будет.

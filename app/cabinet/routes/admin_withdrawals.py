@@ -15,7 +15,7 @@ from app.database.models import (
     WithdrawalRequestStatus,
 )
 from app.localization.texts import get_texts
-from app.services.referral_withdrawal_service import referral_withdrawal_service
+from app.services.referral_withdrawal_service import localize_withdrawal_detail, referral_withdrawal_service
 
 from ..dependencies import get_cabinet_db, require_permission
 from ..schemas.withdrawals import (
@@ -132,7 +132,7 @@ async def get_withdrawal_detail(
     if not withdrawal:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=get_texts(admin.language).t('CABINET_ADMIN_WITHDRAWALS_NOT_FOUND', 'Заявка не найдена'),
+            detail=get_texts(admin.language or 'fa').t('CABINET_ADMIN_WITHDRAWALS_NOT_FOUND', 'Заявка не найдена'),
         )
 
     user = await db.get(User, withdrawal.user_id)
@@ -142,6 +142,17 @@ async def get_withdrawal_detail(
     if withdrawal.risk_analysis:
         try:
             risk_analysis = json.loads(withdrawal.risk_analysis)
+            if isinstance(risk_analysis, dict):
+                language = admin.language or 'fa'
+                if isinstance(risk_analysis.get('recommendation_text'), str):
+                    risk_analysis['recommendation_text'] = localize_withdrawal_detail(risk_analysis['recommendation_text'], language)
+                if isinstance(risk_analysis.get('flags'), list):
+                    risk_analysis['flags'] = [localize_withdrawal_detail(flag, language) if isinstance(flag, str) else flag for flag in risk_analysis['flags']]
+                details = risk_analysis.get('details')
+                if isinstance(details, dict) and isinstance(details.get('suspicious_referrals'), list):
+                    for referral in details['suspicious_referrals']:
+                        if isinstance(referral, dict) and isinstance(referral.get('flags'), list):
+                            referral['flags'] = [localize_withdrawal_detail(flag, language) if isinstance(flag, str) else flag for flag in referral['flags']]
         except (json.JSONDecodeError, TypeError):
             pass
 
@@ -195,7 +206,7 @@ async def approve_withdrawal(
     if not success:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=error,
+            detail=localize_withdrawal_detail(error, admin.language or 'fa'),
         )
 
     # Notify user about approval
@@ -208,8 +219,8 @@ async def approve_withdrawal(
             withdrawal = await db.get(WithdrawalRequest, withdrawal_id)
             user = await db.get(User, withdrawal.user_id) if withdrawal else None
             if user and withdrawal:
-                texts = get_texts(user.language)
-                formatted_amount = settings.format_price(withdrawal.amount_kopeks)
+                texts = get_texts(user.language or 'fa')
+                formatted_amount = settings.format_price(withdrawal.amount_kopeks, round_kopeks=False)
                 comment_text = f'\n{request.comment}' if request.comment else ''
                 tg_message = texts.t(
                     'CABINET_ADMIN_WITHDRAWALS_TG_APPROVED',
@@ -250,8 +261,8 @@ async def reject_withdrawal(
     if not success:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=error
-            or get_texts(admin.language).t(
+            detail=localize_withdrawal_detail(error, admin.language or 'fa')
+            if error else get_texts(admin.language or 'fa').t(
                 'CABINET_ADMIN_WITHDRAWALS_REJECT_FAILED', 'Не удалось отклонить заявку'
             ),
         )
@@ -266,8 +277,8 @@ async def reject_withdrawal(
             withdrawal = await db.get(WithdrawalRequest, withdrawal_id)
             user = await db.get(User, withdrawal.user_id) if withdrawal else None
             if user and withdrawal:
-                texts = get_texts(user.language)
-                formatted_amount = settings.format_price(withdrawal.amount_kopeks)
+                texts = get_texts(user.language or 'fa')
+                formatted_amount = settings.format_price(withdrawal.amount_kopeks, round_kopeks=False)
                 comment_text = (
                     texts.t('CABINET_ADMIN_WITHDRAWALS_TG_REJECT_REASON', '\nПричина: {comment}').format(
                         comment=request.comment
@@ -312,8 +323,8 @@ async def complete_withdrawal(
     if not success:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=error
-            or get_texts(admin.language).t(
+            detail=localize_withdrawal_detail(error, admin.language or 'fa')
+            if error else get_texts(admin.language or 'fa').t(
                 'CABINET_ADMIN_WITHDRAWALS_COMPLETE_FAILED', 'Не удалось завершить заявку'
             ),
         )

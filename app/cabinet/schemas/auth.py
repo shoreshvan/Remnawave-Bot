@@ -271,7 +271,7 @@ class EmailRegisterStandaloneRequest(BaseModel):
         description=get_texts().t('CABINET_AUTH_REGISTER_FIRST_NAME_DESCRIPTION', 'First name'),
     )
     language: str = Field(
-        'ru', max_length=5, pattern=r'^[a-z]{2}$',
+        'fa', max_length=5, pattern=r'^[a-z]{2}$',
         description=get_texts().t('CABINET_AUTH_PREFERRED_LANGUAGE_DESCRIPTION', 'Preferred language (ISO 639-1)'),
     )
     referral_code: str | None = Field(

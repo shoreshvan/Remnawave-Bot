@@ -19,7 +19,7 @@ logger = structlog.get_logger(__name__)
 
 @error_handler
 async def start_stars_payment(callback: types.CallbackQuery, db_user: User, state: FSMContext):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     if not settings.TELEGRAM_STARS_ENABLED:
         await callback.answer(
@@ -74,7 +74,7 @@ async def start_stars_payment(callback: types.CallbackQuery, db_user: User, stat
 
 @error_handler
 async def process_stars_payment_amount(message: types.Message, db_user: User, amount_kopeks: int, state: FSMContext):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     # Проверка ограничения на пополнение
     if getattr(db_user, 'restriction_topup', False):
@@ -116,7 +116,7 @@ async def process_stars_payment_amount(message: types.Message, db_user: User, am
 
         payment_service = PaymentService(message.bot)
         invoice_link = await payment_service.create_stars_invoice(
-            language=getattr(db_user, 'language', None) or settings.DEFAULT_LANGUAGE,
+            language=getattr(db_user, 'language', None) or 'fa',
             amount_kopeks=amount_kopeks,
             description=texts.t('STARS_TOPUP_DESCRIPTION', 'Пополнение баланса на {amount}').format(
                 amount=texts.format_price(amount_kopeks)

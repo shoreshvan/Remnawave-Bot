@@ -340,7 +340,7 @@ class ContestAttemptService:
                 user.balance_kopeks += kopeks
                 await db.commit()
                 return texts.t('CONTEST_BALANCE_GRANTED', 'Бонус {amount} зачислен!').format(
-                    amount=settings.format_price(kopeks)
+                    amount=texts.format_price(kopeks, round_kopeks=False) if language == 'fa' else settings.format_price(kopeks)
                 )
 
         elif prize_type == PrizeType.CUSTOM.value:

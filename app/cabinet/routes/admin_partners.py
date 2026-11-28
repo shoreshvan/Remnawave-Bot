@@ -623,7 +623,7 @@ async def import_legacy_referral_settings(
 
     from app.services.referral_reward_service import legacy_percent_for_import
 
-    percent, notes = legacy_percent_for_import()
+    percent, notes = legacy_percent_for_import(language=texts.language)
     await upsert_reward_level(
         db,
         1,

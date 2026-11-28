@@ -1,6 +1,5 @@
 import html
 from datetime import UTC, datetime
-from decimal import Decimal
 
 import structlog
 from aiogram import Dispatcher, F, types
@@ -67,19 +66,15 @@ def _callback_texts(callback: types.CallbackQuery, db_user: User | None = None):
 
 
 def _format_rubles(amount_kopeks: int) -> str:
-    rubles = Decimal(amount_kopeks) / Decimal(100)
-
-    if rubles == rubles.to_integral_value():
-        formatted = f'{rubles:,.0f}'
-    else:
-        formatted = f'{rubles:,.2f}'
-
-    return f'{formatted.replace(",", " ")} ₽'
+    return settings.format_price(amount_kopeks, round_kopeks=False)
 
 
 def _resolve_info_page_text(values: dict | None, language: str) -> str:
     data = values or {}
-    lang = (language or settings.DEFAULT_LANGUAGE or 'ru').split('-')[0].lower()
+    lang = (language or 'fa').split('-')[0].lower()
+    if lang == 'fa':
+        value = data.get('fa')
+        return value.strip() if isinstance(value, str) else ''
     default_lang = (settings.DEFAULT_LANGUAGE or 'ru').split('-')[0].lower()
     for candidate in (lang, default_lang, 'ru', 'en'):
         value = data.get(candidate)
@@ -92,7 +87,9 @@ def _resolve_info_page_text(values: dict | None, language: str) -> str:
 
 
 def _resolve_info_page_title(page: InfoPage, language: str) -> str:
-    title = _resolve_info_page_text(page.title, language) or page.slug
+    title = _resolve_info_page_text(page.title, language) or (
+        get_texts('fa').t('INFO_PAGE_FA_TITLE_MISSING') if (language or 'fa').split('-')[0].lower() == 'fa' else page.slug
+    )
     if page.icon:
         return f'{page.icon} {title}'
     return title
@@ -296,9 +293,10 @@ async def show_service_rules(callback: types.CallbackQuery, db_user: User, db: A
         )
         return
 
-    from app.database.crud.rules import get_current_rules_content
+    from app.database.crud.rules import get_current_rules_content, get_rules_by_language
 
-    texts = get_texts(db_user.language)
+    language = db_user.language or 'fa'
+    texts = get_texts(language)
 
     if not is_visible_in_bot(settings.SERVICE_RULES_DISPLAY_MODE):
         await callback.answer(
@@ -315,10 +313,17 @@ async def show_service_rules(callback: types.CallbackQuery, db_user: User, db: A
             raw_page = 1
     raw_page = max(raw_page, 1)
 
-    rules_text = await get_current_rules_content(db, db_user.language)
+    if language.split('-')[0].lower() == 'fa':
+        rules = await get_rules_by_language(db, 'fa')
+        if not rules or not (rules.content or '').strip():
+            await callback.answer(get_texts('fa').t('CABINET_INFO_FA_RULES_MISSING'), show_alert=True)
+            return
+        rules_text = rules.content
+    else:
+        rules_text = await get_current_rules_content(db, language)
 
     if not rules_text:
-        rules_text = await get_rules(db_user.language)
+        rules_text = await get_rules(language)
 
     # Правила могут быть длиннее лимита Telegram (4096) — пагинация как у
     # политики конфиденциальности и оферты
@@ -592,7 +597,7 @@ async def show_faq_pages(
         )
         return
 
-    pages = await FaqService.get_pages(db, db_user.language)
+    pages = await FaqService.get_pages(db, db_user.language or 'fa')
     if not pages:
         await callback.answer(
             texts.t('FAQ_NOT_AVAILABLE', 'FAQ временно недоступен.'),
@@ -678,7 +683,7 @@ async def show_faq_page(
         await callback.answer()
         return
 
-    page = await FaqService.get_page(db, page_id, db_user.language)
+    page = await FaqService.get_page(db, page_id, db_user.language or 'fa')
 
     if not page or not page.is_active:
         await callback.answer(

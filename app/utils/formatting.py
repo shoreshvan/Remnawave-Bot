@@ -36,6 +36,16 @@ def format_price_kopeks(kopeks: int, compact: bool = False) -> str:
     return settings.format_price(kopeks, round_kopeks=False)
 
 
+def format_toman_number(minor_units: int) -> str:
+    """Format hundredths of a toman without a currency suffix or rounding."""
+    sign = '-' if minor_units < 0 else ''
+    whole, fraction = divmod(abs(minor_units), 100)
+    number = f'{whole:,}'.replace(',', '٬')
+    if fraction:
+        number += '.' + f'{fraction:02d}'.rstrip('0')
+    return sign + number
+
+
 def format_period(days: int, language: str = 'ru') -> str:
     """Format a day count using the requested language's plural rules."""
     code = (language or 'ru').replace('_', '-').split('-')[0].lower()

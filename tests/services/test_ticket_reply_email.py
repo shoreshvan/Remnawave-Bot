@@ -340,3 +340,31 @@ def test_financial_email_fallback_formats_toman(notification_type, amount, expec
     assert expected in result['body_html']
     assert '2,000.00' not in result['body_html']
     assert '₽' not in result['body_html']
+
+
+@pytest.mark.parametrize('notification_type', [
+    NotificationType.BAN_NOTIFICATION,
+    NotificationType.UNBAN_NOTIFICATION,
+    NotificationType.GRACE_ACCESS_GRANTED,
+    NotificationType.PROMO_GROUP_AUTO_ASSIGNED,
+    NotificationType.GUEST_ACTIVATION_REQUIRED,
+    NotificationType.WEBHOOK_SUB_ENABLED,
+])
+async def test_other_email_types_without_language_use_persian(monkeypatch, notification_type):
+    import importlib
+    from unittest.mock import AsyncMock
+    from app.config import settings
+
+    service = notification_delivery_service
+    sent = []
+    monkeypatch.setattr(settings, 'DEFAULT_LANGUAGE', 'ru')
+    monkeypatch.setattr(service.email_service, 'is_configured', lambda: True)
+    monkeypatch.setattr(service.email_service, 'send_email', lambda **kwargs: sent.append(kwargs) or True)
+    monkeypatch.setattr(importlib.import_module('app.cabinet.services.email_template_overrides'),
+                        'get_rendered_override', AsyncMock(return_value=None))
+    monkeypatch.setattr(importlib.import_module('app.cabinet.services.email_type_switch'),
+                        'is_email_type_enabled', lambda _: True)
+    user = _user(language=None, first_name='کاربر')
+    assert await service._send_email_notification(user, notification_type, {})
+    assert '<html lang="fa" dir="rtl">' in sent[0]['body_html']
+    assert __import__('re').search('[\u0600-\u06ff]', sent[0]['subject'])

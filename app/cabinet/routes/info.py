@@ -143,7 +143,7 @@ class LegalConsentConfigResponse(BaseModel):
 
 @router.get('/faq', response_model=list[FaqPageResponse])
 async def get_faq_pages(
-    language: str = Query('ru', min_length=2, max_length=10),
+    language: str = Query('fa', min_length=2, max_length=10),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Get list of FAQ pages."""
@@ -154,7 +154,7 @@ async def get_faq_pages(
         db,
         requested_lang,
         include_inactive=False,  # Only active pages for cabinet
-        fallback=True,
+        fallback=requested_lang != 'fa',
     )
 
     return [
@@ -171,7 +171,7 @@ async def get_faq_pages(
 @router.get('/faq/{page_id}', response_model=FaqPageResponse)
 async def get_faq_page(
     page_id: int,
-    language: str = Query('ru', min_length=2, max_length=10),
+    language: str = Query('fa', min_length=2, max_length=10),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Get a specific FAQ page by ID."""
@@ -186,7 +186,7 @@ async def get_faq_page(
         page_id,
         requested_lang,
         include_inactive=False,
-        fallback=True,
+        fallback=requested_lang != 'fa',
     )
 
     if not page:
@@ -205,7 +205,7 @@ async def get_faq_page(
 
 @router.get('/rules', response_model=RulesResponse)
 async def get_rules(
-    language: str = Query('ru', min_length=2, max_length=10),
+    language: str = Query('fa', min_length=2, max_length=10),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Get service rules - uses same function as bot."""
@@ -216,6 +216,8 @@ async def get_rules(
         )
     requested_lang = language.split('-', maxsplit=1)[0].lower()
     rules = await get_rules_by_language(db, requested_lang)
+    if not _has_content(rules) and requested_lang == 'fa':
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=get_texts('fa').t('CABINET_INFO_FA_RULES_MISSING'))
     if not _has_content(rules):
         # Правил на этом языке нет или строка пустая — отдаём правила языка по
         # умолчанию, а не встроенную заглушку (как и у остальных документов).
@@ -234,7 +236,7 @@ async def get_rules(
 
 @router.get('/privacy-policy', response_model=PrivacyPolicyResponse)
 async def get_privacy_policy(
-    language: str = Query('ru', min_length=2, max_length=10),
+    language: str = Query('fa', min_length=2, max_length=10),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Get privacy policy."""
@@ -244,7 +246,9 @@ async def get_privacy_policy(
             detail=get_texts(language).t('CABINET_INFO_PRIVACY_UNAVAILABLE', 'Privacy policy is not available'),
         )
     requested_lang = PrivacyPolicyService.normalize_language(language)
-    policy = await PrivacyPolicyService.get_policy(db, requested_lang, fallback=True)
+    policy = await PrivacyPolicyService.get_policy(db, requested_lang, fallback=requested_lang != 'fa')
+    if not _has_content(policy) and requested_lang == 'fa':
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=get_texts('fa').t('CABINET_INFO_FA_PRIVACY_MISSING'))
     if not _has_content(policy):
         policy = await PrivacyPolicyService.get_policy(db, _default_language_code(), fallback=False) or policy
 
@@ -267,7 +271,7 @@ async def get_privacy_policy(
 
 @router.get('/public-offer', response_model=PublicOfferResponse)
 async def get_public_offer(
-    language: str = Query('ru', min_length=2, max_length=10),
+    language: str = Query('fa', min_length=2, max_length=10),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Get public offer."""
@@ -277,7 +281,9 @@ async def get_public_offer(
             detail=get_texts(language).t('CABINET_INFO_OFFER_UNAVAILABLE', 'Public offer is not available'),
         )
     requested_lang = PublicOfferService.normalize_language(language)
-    offer = await PublicOfferService.get_offer(db, requested_lang, fallback=True)
+    offer = await PublicOfferService.get_offer(db, requested_lang, fallback=requested_lang != 'fa')
+    if not _has_content(offer) and requested_lang == 'fa':
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=get_texts('fa').t('CABINET_INFO_FA_OFFER_MISSING'))
     if not _has_content(offer):
         offer = await PublicOfferService.get_offer(db, _default_language_code(), fallback=False) or offer
 
@@ -300,7 +306,7 @@ async def get_public_offer(
 
 @router.get('/recurrent-payments', response_model=RecurrentPaymentsResponse)
 async def get_recurrent_payments(
-    language: str = Query('ru', min_length=2, max_length=10),
+    language: str = Query('fa', min_length=2, max_length=10),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Get recurring-payments terms document."""
@@ -312,7 +318,9 @@ async def get_recurrent_payments(
             ),
         )
     requested_lang = RecurrentPaymentsService.normalize_language(language)
-    document = await RecurrentPaymentsService.get_document(db, requested_lang, fallback=True)
+    document = await RecurrentPaymentsService.get_document(db, requested_lang, fallback=requested_lang != 'fa')
+    if not _has_content(document) and requested_lang == 'fa':
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=get_texts('fa').t('CABINET_INFO_FA_RECURRENT_MISSING'))
     if not _has_content(document):
         document = await RecurrentPaymentsService.get_document(db, _default_language_code(), fallback=False) or document
 
@@ -335,7 +343,7 @@ async def get_recurrent_payments(
 
 @router.get('/service', response_model=ServiceInfoResponse)
 async def get_service_info(
-    language: str = Query('ru', min_length=2, max_length=10),
+    language: str = Query('fa', min_length=2, max_length=10),
 ):
     """Get general service information.
 
@@ -401,7 +409,7 @@ async def update_user_language(
     if requested_language not in available_languages:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=get_texts(user.language)
+            detail=get_texts(user.language or 'fa')
             .t('CABINET_INFO_INVALID_LANGUAGE', 'Invalid language. Supported: {languages}')
             .format(languages=', '.join(available_languages)),
         )
@@ -458,7 +466,7 @@ async def get_support_config():
 
 @router.get('/legal-consent', response_model=LegalConsentConfigResponse)
 async def get_legal_consent_config(
-    language: str = Query('ru', min_length=2, max_length=10),
+    language: str = Query('fa', min_length=2, max_length=10),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Нужны ли новому пользователю галочки «ознакомлен» и с чем именно.
@@ -466,7 +474,13 @@ async def get_legal_consent_config(
     Публичный: экран логина запрашивает это ДО авторизации. Возвращает только ключи
     документов — тексты и ссылки на них у кабинета свои.
     """
-    requirement = await legal_consent_service.get_requirement(db, language)
+    try:
+        requirement = await legal_consent_service.get_requirement(db, language)
+    except legal_consent_service.PersianLegalDocumentUnavailable as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={'code': 'legal_translation_unavailable', 'message': get_texts('fa').t('CABINET_LEGAL_FA_MISSING'), 'document': error.document},
+        ) from error
     return LegalConsentConfigResponse(
         required=requirement.required,
         prechecked=requirement.prechecked,

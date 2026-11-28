@@ -31,7 +31,7 @@ async def get_withdrawal_balance(
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Get withdrawal balance stats for current user."""
-    can_request, reason, stats = await referral_withdrawal_service.can_request_withdrawal(db, user.id)
+    can_request, reason, stats = await referral_withdrawal_service.can_request_withdrawal(db, user.id, language=user.language or 'fa')
 
     return WithdrawalBalanceResponse(
         total_earned=stats['total_earned'],
@@ -61,6 +61,7 @@ async def create_withdrawal(
         user_id=user.id,
         amount_kopeks=request.amount_kopeks,
         payment_details=request.payment_details,
+        language=user.language or 'fa',
     )
 
     if not withdrawal:

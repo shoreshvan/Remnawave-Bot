@@ -93,7 +93,7 @@ async def _response(db: AsyncSession, reminder: UserReminder, stats: dict | None
 async def _require(db: AsyncSession, reminder_id: int) -> UserReminder:
     reminder = await get_reminder(db, reminder_id)
     if reminder is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Reminder not found')
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='یادآور یافت نشد.')
     return reminder
 
 
@@ -190,7 +190,7 @@ async def delete_reminder(
 ):
     reminder = await _require(db, reminder_id)
     if reminder.is_builtin:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail='Built-in reminder can only be disabled')
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail='یادآور داخلی فقط قابل غیرفعال‌کردن است.')
     await db.delete(reminder)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -204,21 +204,24 @@ async def send_test(
 ):
     reminder = await _require(db, reminder_id)
     if not getattr(admin, 'telegram_id', None):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Admin has no Telegram account')
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='حساب تلگرام برای مدیر ثبت نشده است.')
     try:
         validate_texts(reminder.texts)
     except ValueError as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail='Reminder texts are invalid — fix them before testing',
+            detail='متن یادآور نامعتبر است. پیش از ارسال آزمایشی آن را اصلاح کنید.',
         ) from error
-    text, markup = render_bot_message(reminder, getattr(admin, 'language', None))
+    try:
+        text, markup = render_bot_message(reminder, getattr(admin, 'language', None))
+    except ValueError as error:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
     bot = create_bot()
     try:
         await bot.send_message(chat_id=admin.telegram_id, text=text, reply_markup=markup, parse_mode=ParseMode.HTML)
     except Exception as error:
         logger.warning('Тестовое напоминание не отправлено', reminder_id=reminder.id, error=str(error))
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail='Telegram rejected the message') from error
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail='ارسال یادآور آزمایشی به تلگرام انجام نشد.') from error
     finally:
         await bot.session.close()
     return {'ok': True}

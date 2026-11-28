@@ -22,11 +22,35 @@ logger = structlog.get_logger(__name__)
 router = APIRouter()
 
 
+_RESULT_KEYS = {
+    'Бот не инициализирован': 'BOT_UNAVAILABLE',
+    'Уведомления пользователям отключены': 'NOTIFICATIONS_DISABLED',
+    'Email уведомление отправлено': 'EMAIL_SENT',
+    'Не удалось отправить email уведомление': 'EMAIL_FAILED',
+    'Уведомление отправлено': 'SENT',
+    'Email предупреждение отправлено': 'EMAIL_WARNING_SENT',
+    'Не удалось отправить email предупреждение': 'EMAIL_WARNING_FAILED',
+    'Предупреждение отправлено': 'WARNING_SENT',
+}
+
+
+def _persian_result(message: str, success: bool) -> str:
+    if message.startswith('Пользователь не найден:'):
+        key = 'USER_NOT_FOUND'
+    elif message.startswith('Ошибка Telegram API:'):
+        key = 'TELEGRAM_FAILED'
+    elif message.startswith('Неизвестный тип бана:'):
+        key = 'UNKNOWN_TYPE'
+    else:
+        key = _RESULT_KEYS.get(message, 'SENT' if success else 'FAILED')
+    return get_texts('fa').t('BAN_NOTIFICATION_RESULT_' + key, '')
+
+
 @router.post(
     '/send',
     response_model=BanNotificationResponse,
-    summary=get_texts().t('BAN_NOTIFICATION_SEND_SUMMARY', 'Отправить уведомление от ban системы'),
-    description=get_texts().t(
+    summary=get_texts('fa').t('BAN_NOTIFICATION_SEND_SUMMARY', 'Отправить уведомление от ban системы'),
+    description=get_texts('fa').t(
         'BAN_NOTIFICATION_SEND_DESCRIPTION',
         'Эндпоинт для отправки уведомлений пользователям от системы мониторинга ban. '
         'Поддерживает уведомления о блокировке, разблокировке и предупреждения.',
@@ -59,7 +83,7 @@ async def send_ban_notification(
             if request.ip_count is None or request.limit is None or request.ban_minutes is None:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=get_texts().t(
+                    detail=get_texts('fa').t(
                         'BAN_NOTIFICATION_FIELDS_REQUIRED',
                         "Для типа '{type}' требуются поля: ip_count, limit, ban_minutes",
                     ).format(type=request.notification_type),
@@ -87,7 +111,7 @@ async def send_ban_notification(
             if not request.warning_message:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=get_texts().t(
+                    detail=get_texts('fa').t(
                         'BAN_NOTIFICATION_WARNING_MESSAGE_REQUIRED',
                         "Для типа 'warning' требуется поле: warning_message",
                     ),
@@ -104,7 +128,7 @@ async def send_ban_notification(
             if request.ban_minutes is None:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=get_texts().t(
+                    detail=get_texts('fa').t(
                         'BAN_NOTIFICATION_BAN_MINUTES_REQUIRED',
                         "Для типа '{type}' требуется поле: ban_minutes",
                     ).format(type='network_wifi'),
@@ -123,7 +147,7 @@ async def send_ban_notification(
             if request.ban_minutes is None:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=get_texts().t(
+                    detail=get_texts('fa').t(
                         'BAN_NOTIFICATION_BAN_MINUTES_REQUIRED',
                         "Для типа '{type}' требуется поле: ban_minutes",
                     ).format(type='network_mobile'),
@@ -148,7 +172,7 @@ async def send_ban_notification(
             if request.ban_minutes is None:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=get_texts().t(
+                    detail=get_texts('fa').t(
                         'BAN_NOTIFICATION_BAN_MINUTES_REQUIRED',
                         "Для типа '{type}' требуется поле: ban_minutes",
                     ).format(type=request.notification_type),
@@ -167,13 +191,15 @@ async def send_ban_notification(
         else:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=get_texts().t(
+                detail=get_texts('fa').t(
                     'BAN_NOTIFICATION_UNKNOWN_TYPE',
                     'Неизвестный тип уведомления: {type}',
                 ).format(type=request.notification_type),
             )
 
-        return BanNotificationResponse(success=success, message=message, telegram_id=telegram_id, sent=success)
+        return BanNotificationResponse(
+            success=success, message=_persian_result(message, success), telegram_id=telegram_id, sent=success
+        )
 
     except HTTPException:
         raise
@@ -181,8 +207,5 @@ async def send_ban_notification(
         logger.exception('Ошибка при отправке уведомления', error=e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=get_texts().t(
-                'API_INTERNAL_SERVER_ERROR',
-                'Внутренняя ошибка сервера: {error}',
-            ).format(error=e),
+            detail=get_texts('fa').t('BAN_NOTIFICATION_RESULT_INTERNAL_ERROR', ''),
         ) from e

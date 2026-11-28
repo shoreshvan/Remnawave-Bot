@@ -163,3 +163,20 @@ def test_welcome_missing_name_uses_recipient_language(language, expected):
     )
     user.first_name = '<Example>'
     assert replace_placeholders('{user_name}', user) == '&lt;Example&gt;'
+
+
+@pytest.mark.asyncio
+async def test_welcome_preview_uses_persian_sample_name(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from app.database.crud import welcome_text as welcome_crud
+
+    async def fake_render(_db, user):
+        return f'سلام {user.first_name}'
+
+    monkeypatch.setattr(welcome_crud, 'get_welcome_text_for_user', fake_render)
+    monkeypatch.setattr(welcome_text, 'get_current_welcome_text_settings', AsyncMock(return_value={'is_enabled': True}))
+    callback = SimpleNamespace(message=SimpleNamespace(edit_text=AsyncMock()), answer=AsyncMock())
+    await _unwrap(welcome_text.show_preview_welcome_text)(callback, SimpleNamespace(language=None), AsyncMock())
+    message = callback.message.edit_text.await_args.args[0]
+    assert 'سلام علی' in message and 'Иван' not in message

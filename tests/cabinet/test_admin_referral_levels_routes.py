@@ -339,6 +339,20 @@ class TestLegacyImportEndpoint:
         assert imported['max_payments'] == 3
 
     @pytest.mark.asyncio
+    async def test_import_notes_use_persian_admin_language(self, wired, monkeypatch):
+        from app.cabinet.routes import admin_partners
+
+        monkeypatch.setattr(settings, 'REFERRAL_COMMISSION_PERCENT', 25)
+        monkeypatch.setattr(settings, 'REFERRAL_FIRST_PAYMENT_COMMISSION_PERCENT', 12)
+        monkeypatch.setattr(settings, 'REFERRAL_RECURRING_COMMISSION_TIERS', '')
+        monkeypatch.setattr(admin_partners, 'get_reward_level', AsyncMock(return_value=None))
+        response = await admin_partners.import_legacy_referral_settings(
+            admin=SimpleNamespace(id=1, language='fa'), db=_db_returning(None)
+        )
+        assert response.import_notes and 'درصد' in response.import_notes[0]
+        assert '12' in response.import_notes[0] and '25' in response.import_notes[0]
+
+    @pytest.mark.asyncio
     async def test_refuses_when_level_one_exists(self, wired, monkeypatch):
         from app.cabinet.routes import admin_partners
 

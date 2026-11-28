@@ -1660,7 +1660,7 @@ class MonitoringService:
                             ):
                                 await self.bot.send_message(
                                     chat_id=user.telegram_id,
-                                    text=get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE).t(
+                                    text=get_texts(getattr(user, 'language', None) or 'fa').t(
                                         'MONITOR_LEGACY_AUTOPAY_NOTICE', ''
                                     ),
                                     parse_mode='HTML',
@@ -1958,7 +1958,7 @@ class MonitoringService:
                     notification_type=NotificationType.SUBSCRIPTION_EXPIRED,
                     context={'tariff_name': tariff_name or ''},
                 )
-            texts = get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
+            texts = get_texts(getattr(user, 'language', None) or 'fa')
             tariff_label = ''
             if settings.is_multi_tariff_enabled():
                 if tariff_name:
@@ -2009,8 +2009,8 @@ class MonitoringService:
         try:
             from app.utils.formatters import format_days_declension
 
-            texts = get_texts(user.language)
-            days_text = format_days_declension(days, user.language)
+            texts = get_texts(user.language or 'fa')
+            days_text = format_days_declension(days, user.language or 'fa')
 
             if subscription.autopay_enabled and has_saved_card:
                 autopay_status = texts.t(
@@ -2020,7 +2020,7 @@ class MonitoringService:
                 action_text = texts.t(
                     'AUTOPAY_ACTION_CHECK_BALANCE',
                     '💰 Убедитесь, что на балансе достаточно средств: {balance}',
-                ).format(balance=texts.format_price(user.balance_kopeks))
+                ).format(balance=texts.format_price(user.balance_kopeks, round_kopeks=False))
             elif subscription.autopay_enabled:
                 autopay_status = texts.t(
                     'AUTOPAY_STATUS_NO_CARD',
@@ -2029,7 +2029,7 @@ class MonitoringService:
                 action_text = texts.t(
                     'AUTOPAY_ACTION_CHECK_BALANCE',
                     '💰 Убедитесь, что на балансе достаточно средств: {balance}',
-                ).format(balance=texts.format_price(user.balance_kopeks))
+                ).format(balance=texts.format_price(user.balance_kopeks, round_kopeks=False))
             else:
                 autopay_status = texts.t(
                     'AUTOPAY_STATUS_OFF',
@@ -2050,7 +2050,7 @@ class MonitoringService:
             # Add tariff name for multi-subscription clarity
             tariff_label = ''
             if settings.is_multi_tariff_enabled() and hasattr(subscription, 'tariff') and subscription.tariff:
-                tariff_label = f' «{subscription.tariff.name}»'
+                tariff_label = f' «{html.escape(subscription.tariff.name)}»'
             message = texts.t(
                 'SUBSCRIPTION_EXPIRING_PAID',
                 '\n⚠️ <b>Подписка{tariff_label} истекает через {days_text}!</b>\n\n'
@@ -2128,7 +2128,7 @@ class MonitoringService:
                     notification_type=NotificationType.WINBACK_TRIAL_ENDING,
                     context={},
                 )
-            texts = get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
+            texts = get_texts(getattr(user, 'language', None) or 'fa')
 
             tariff_label = ''
             if settings.is_multi_tariff_enabled() and hasattr(subscription, 'tariff') and subscription.tariff:
@@ -2189,7 +2189,7 @@ class MonitoringService:
 
     async def _send_trial_channel_unsubscribed_notification(self, user: User) -> bool:
         try:
-            texts = get_texts(user.language)
+            texts = get_texts(user.language or 'fa')
             template = texts.get(
                 'TRIAL_CHANNEL_UNSUBSCRIBED',
                 (
@@ -2266,7 +2266,7 @@ class MonitoringService:
                     notification_type=NotificationType.WINBACK_EXPIRED_1D,
                     context={'end_date': format_local_datetime(subscription.end_date, '%d.%m.%Y %H:%M')},
                 )
-            texts = get_texts(user.language)
+            texts = get_texts(user.language or 'fa')
             tariff = getattr(subscription, 'tariff', None)
             tariff_label = ''
             if settings.is_multi_tariff_enabled() and tariff:
@@ -2373,11 +2373,11 @@ class MonitoringService:
                         'trigger_days': trigger_days or '',
                     },
                 )
-            texts = get_texts(user.language)
+            texts = get_texts(user.language or 'fa')
 
             tariff_label = ''
             if settings.is_multi_tariff_enabled() and hasattr(subscription, 'tariff') and subscription.tariff:
-                tariff_label = f' «{subscription.tariff.name}»'
+                tariff_label = f' «{html.escape(subscription.tariff.name)}»'
 
             if wave == 'second':
                 template = texts.get(
@@ -2463,7 +2463,7 @@ class MonitoringService:
         self, user: User, amount: int, days: int, *, subscription: Subscription | None = None
     ):
         try:
-            texts = get_texts(user.language)
+            texts = get_texts(user.language or 'fa')
             tariff_label = ''
             if (
                 settings.is_multi_tariff_enabled()
@@ -2472,7 +2472,7 @@ class MonitoringService:
                 and subscription.tariff
             ):
                 tariff_label = f' «{html.escape(subscription.tariff.name)}»'
-            message = texts.AUTOPAY_SUCCESS.format(days=days, amount=settings.format_price(amount))
+            message = texts.AUTOPAY_SUCCESS.format(days=days, amount=settings.format_price(amount, round_kopeks=False))
             if tariff_label:
                 message += texts.t('MONITOR_TARIFF_LINE', '').format(tariff_label=tariff_label)
             await self._send_message_with_logo(
@@ -2504,7 +2504,7 @@ class MonitoringService:
         is_final: bool = False,
     ):
         try:
-            texts = get_texts(user.language)
+            texts = get_texts(user.language or 'fa')
             if is_final:
                 template = texts.t(
                     'AUTOPAY_FAILED_FINAL',
@@ -2515,7 +2515,7 @@ class MonitoringService:
                 )
             else:
                 template = texts.AUTOPAY_FAILED
-            message = template.format(balance=settings.format_price(balance), required=settings.format_price(required))
+            message = template.format(balance=settings.format_price(balance, round_kopeks=False), required=settings.format_price(required, round_kopeks=False))
             if (
                 settings.is_multi_tariff_enabled()
                 and subscription

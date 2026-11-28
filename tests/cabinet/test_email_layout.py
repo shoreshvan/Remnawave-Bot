@@ -272,3 +272,11 @@ async def test_saving_layout_refreshes_cache_and_uses_fixed_subject(monkeypatch)
     assert saved['subject'] == EMAIL_LAYOUT_TYPE
     assert saved['body_html'] == CUSTOM
     assert refreshed == [True]
+
+
+def test_persian_email_uses_builtin_layout_when_only_russian_override_exists():
+    set_cached_email_layouts({'ru': '<html><body>Русский текст{content}</body></html>'})
+    body = EmailNotificationTemplates().get_template(NotificationType.WINBACK_TRIAL_ENDING, 'fa', {})['body_html']
+    assert 'Русский текст' not in body
+    assert '<html lang="fa" dir="rtl">' in body
+    assert 'این یک پیام خودکار است' in body

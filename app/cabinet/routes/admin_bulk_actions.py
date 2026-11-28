@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.localization.texts import get_texts
 from app.database.crud.subscription import (
     create_paid_subscription,
     extend_subscription,
@@ -54,6 +55,18 @@ logger = structlog.get_logger(__name__)
 router = APIRouter(prefix='/admin/bulk', tags=['Cabinet Admin Bulk Actions'])
 
 
+def _recurring_guard_message(error: ValueError) -> str:
+    detail = str(error)
+    if 'CisPay' in detail:
+        key = 'ADMIN_BULK_AUTOPAY_CISPAY'
+    elif 'HOT Pay' in detail:
+        key = 'ADMIN_BULK_AUTOPAY_HOTPAY'
+    else:
+        logger.warning('Bulk action recurring guard failed', error=detail)
+        key = 'ADMIN_BULK_AUTOPAY_ERROR'
+    return get_texts('fa').t(key, '')
+
+
 # ---------------------------------------------------------------------------
 # Param validation helpers
 # ---------------------------------------------------------------------------
@@ -63,7 +76,7 @@ def _require_days(params: BulkActionParams) -> int:
     if not params.days or params.days <= 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='params.days must be a positive integer for this action',
+            detail=get_texts('fa').t('ADMIN_BULK_DAYS_INVALID', ''),
         )
     return params.days
 
@@ -72,7 +85,7 @@ def _require_tariff_id(params: BulkActionParams) -> int:
     if params.tariff_id is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='params.tariff_id is required for change_tariff action',
+            detail=get_texts('fa').t('ADMIN_BULK_TARIFF_REQUIRED', ''),
         )
     return params.tariff_id
 
@@ -81,7 +94,7 @@ def _require_traffic_gb(params: BulkActionParams) -> int:
     if not params.traffic_gb or params.traffic_gb <= 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='params.traffic_gb must be a positive integer for add_traffic action',
+            detail=get_texts('fa').t('ADMIN_BULK_TRAFFIC_INVALID', ''),
         )
     return params.traffic_gb
 
@@ -90,7 +103,7 @@ def _require_amount_kopeks(params: BulkActionParams) -> int:
     if not params.amount_kopeks or params.amount_kopeks <= 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='params.amount_kopeks must be a positive integer for add_balance action',
+            detail=get_texts('fa').t('ADMIN_BULK_AMOUNT_INVALID', ''),
         )
     return params.amount_kopeks
 
@@ -99,7 +112,7 @@ def _require_device_limit(params: BulkActionParams) -> int:
     if not params.device_limit or params.device_limit <= 0:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='params.device_limit must be a positive integer for set_devices action',
+            detail=get_texts('fa').t('ADMIN_BULK_DEVICES_INVALID', ''),
         )
     return params.device_limit
 
@@ -158,13 +171,13 @@ async def _do_extend_subscription(
     days = params.days  # already validated
     sub = _resolve_subscription(user, sub_override)
     if not sub:
-        return BulkUserResult(user_id=user.id, success=False, message='No subscription found', username=user.username)
+        return BulkUserResult(user_id=user.id, success=False, message=get_texts('fa').t('ADMIN_BULK_NO_SUBSCRIPTION', ''), username=user.username)
 
     if dry_run:
         return BulkUserResult(
             user_id=user.id,
             success=True,
-            message=f'Would extend subscription by {days} days',
+            message=get_texts('fa').t('ADMIN_BULK_EXTEND_PREVIEW', '').format(days=days),
             username=user.username,
         )
 
@@ -175,7 +188,7 @@ async def _do_extend_subscription(
     return BulkUserResult(
         user_id=user.id,
         success=True,
-        message=f'Subscription extended by {days} days',
+        message=get_texts('fa').t('ADMIN_BULK_EXTEND_DONE', '').format(days=days),
         username=user.username,
     )
 
@@ -189,13 +202,13 @@ async def _do_cancel_subscription(
 ) -> BulkUserResult:
     sub = _resolve_subscription(user, sub_override)
     if not sub:
-        return BulkUserResult(user_id=user.id, success=False, message='No subscription found', username=user.username)
+        return BulkUserResult(user_id=user.id, success=False, message=get_texts('fa').t('ADMIN_BULK_NO_SUBSCRIPTION', ''), username=user.username)
 
     if dry_run:
         return BulkUserResult(
             user_id=user.id,
             success=True,
-            message='Would cancel subscription',
+            message=get_texts('fa').t('ADMIN_BULK_CANCEL_PREVIEW', ''),
             username=user.username,
         )
 
@@ -212,7 +225,7 @@ async def _do_cancel_subscription(
     return BulkUserResult(
         user_id=user.id,
         success=True,
-        message='Subscription cancelled',
+        message=get_texts('fa').t('ADMIN_BULK_CANCEL_DONE', ''),
         username=user.username,
     )
 
@@ -226,7 +239,7 @@ async def _do_activate_subscription(
 ) -> BulkUserResult:
     sub = _resolve_subscription(user, sub_override)
     if not sub:
-        return BulkUserResult(user_id=user.id, success=False, message='No subscription found', username=user.username)
+        return BulkUserResult(user_id=user.id, success=False, message=get_texts('fa').t('ADMIN_BULK_NO_SUBSCRIPTION', ''), username=user.username)
 
     # Проверка дубликата в мультитарифном режиме
     if settings.is_multi_tariff_enabled() and sub.tariff_id:
@@ -237,7 +250,7 @@ async def _do_activate_subscription(
             return BulkUserResult(
                 user_id=user.id,
                 success=False,
-                message='Cannot activate: user already has an active subscription for this tariff',
+                message=get_texts('fa').t('ADMIN_BULK_ACTIVATE_DUPLICATE', ''),
                 username=user.username,
             )
 
@@ -245,7 +258,7 @@ async def _do_activate_subscription(
         return BulkUserResult(
             user_id=user.id,
             success=True,
-            message='Would activate subscription',
+            message=get_texts('fa').t('ADMIN_BULK_ACTIVATE_PREVIEW', ''),
             username=user.username,
         )
 
@@ -254,7 +267,7 @@ async def _do_activate_subscription(
     try:
         await require_no_cispay(db, user_id=user.id, subscription_id=sub.id)
     except ValueError as error:
-        result = BulkUserResult(user_id=user.id, success=False, message=str(error), username=user.username)
+        result = BulkUserResult(user_id=user.id, success=False, message=_recurring_guard_message(error), username=user.username)
         await db.rollback()
         return result
 
@@ -278,7 +291,7 @@ async def _do_activate_subscription(
     return BulkUserResult(
         user_id=user.id,
         success=True,
-        message='Subscription activated',
+        message=get_texts('fa').t('ADMIN_BULK_ACTIVATE_DONE', ''),
         username=user.username,
     )
 
@@ -293,7 +306,7 @@ async def _do_change_tariff(
 ) -> BulkUserResult:
     sub = _resolve_subscription(user, sub_override)
     if not sub:
-        return BulkUserResult(user_id=user.id, success=False, message='No subscription found', username=user.username)
+        return BulkUserResult(user_id=user.id, success=False, message=get_texts('fa').t('ADMIN_BULK_NO_SUBSCRIPTION', ''), username=user.username)
 
     # Проверка дубликата в мультитарифном режиме
     if settings.is_multi_tariff_enabled() and tariff.id != sub.tariff_id:
@@ -304,7 +317,7 @@ async def _do_change_tariff(
             return BulkUserResult(
                 user_id=user.id,
                 success=False,
-                message='User already has an active subscription for the target tariff',
+                message=get_texts('fa').t('ADMIN_BULK_TARIFF_DUPLICATE', ''),
                 username=user.username,
             )
 
@@ -312,7 +325,7 @@ async def _do_change_tariff(
         return BulkUserResult(
             user_id=user.id,
             success=True,
-            message=f'Would change tariff to {tariff.name}',
+            message=get_texts('fa').t('ADMIN_BULK_TARIFF_PREVIEW', '').format(name=tariff.name),
             username=user.username,
         )
 
@@ -321,7 +334,7 @@ async def _do_change_tariff(
     try:
         await require_no_cispay(db, user_id=user.id, subscription_id=sub.id)
     except ValueError as error:
-        result = BulkUserResult(user_id=user.id, success=False, message=str(error), username=user.username)
+        result = BulkUserResult(user_id=user.id, success=False, message=_recurring_guard_message(error), username=user.username)
         await db.rollback()
         return result
 
@@ -332,7 +345,7 @@ async def _do_change_tariff(
 
     sub, managed_panel = await prepare_admin_tariff_accounting(db, sub)
     if managed_panel is not None and sub.tariff_id == tariff.id:
-        return BulkUserResult(user_id=user.id, success=True, message='Tariff already selected', username=user.username)
+        return BulkUserResult(user_id=user.id, success=True, message=get_texts('fa').t('ADMIN_BULK_TARIFF_SAME', ''), username=user.username)
 
     old_tariff = await get_tariff_by_id(db, sub.tariff_id) if sub.tariff_id else None
 
@@ -405,7 +418,7 @@ async def _do_change_tariff(
     return BulkUserResult(
         user_id=user.id,
         success=True,
-        message=f'Tariff changed to {tariff.name}',
+        message=get_texts('fa').t('ADMIN_BULK_TARIFF_DONE', '').format(name=tariff.name),
         username=user.username,
     )
 
@@ -420,13 +433,13 @@ async def _do_add_traffic(
     traffic_gb = params.traffic_gb  # already validated
     sub = _resolve_subscription(user, sub_override)
     if not sub:
-        return BulkUserResult(user_id=user.id, success=False, message='No subscription found', username=user.username)
+        return BulkUserResult(user_id=user.id, success=False, message=get_texts('fa').t('ADMIN_BULK_NO_SUBSCRIPTION', ''), username=user.username)
 
     if dry_run:
         return BulkUserResult(
             user_id=user.id,
             success=True,
-            message=f'Would add {traffic_gb} GB traffic',
+            message=get_texts('fa').t('ADMIN_BULK_TRAFFIC_PREVIEW', '').format(traffic=traffic_gb),
             username=user.username,
         )
 
@@ -458,7 +471,7 @@ async def _do_add_traffic(
     return BulkUserResult(
         user_id=user.id,
         success=True,
-        message=f'Added {traffic_gb} GB traffic',
+        message=get_texts('fa').t('ADMIN_BULK_TRAFFIC_DONE', '').format(traffic=traffic_gb),
         username=user.username,
     )
 
@@ -475,7 +488,7 @@ async def _do_add_balance(
         return BulkUserResult(
             user_id=user.id,
             success=True,
-            message=f'Would add {amount_kopeks / 100:.2f}₽ to balance',
+            message=get_texts('fa').t('ADMIN_BULK_BALANCE_PREVIEW', '').format(amount=settings.format_price(amount_kopeks, round_kopeks=False)),
             username=user.username,
         )
 
@@ -492,14 +505,14 @@ async def _do_add_balance(
         return BulkUserResult(
             user_id=user.id,
             success=False,
-            message='Failed to add balance',
+            message=get_texts('fa').t('ADMIN_BULK_BALANCE_FAILED', ''),
             username=user.username,
         )
 
     return BulkUserResult(
         user_id=user.id,
         success=True,
-        message=f'Added {amount_kopeks / 100:.2f}₽ to balance',
+        message=get_texts('fa').t('ADMIN_BULK_BALANCE_DONE', '').format(amount=settings.format_price(amount_kopeks, round_kopeks=False)),
         username=user.username,
     )
 
@@ -513,7 +526,7 @@ async def _do_assign_promo_group(
     promo_group_id = params.promo_group_id  # may be None (= remove)
 
     if dry_run:
-        action_msg = f'Would assign promo group {promo_group_id}' if promo_group_id else 'Would remove promo group'
+        action_msg = get_texts('fa').t('ADMIN_BULK_PROMO_PREVIEW', '').format(group=promo_group_id) if promo_group_id else get_texts('fa').t('ADMIN_BULK_PROMO_REMOVE_PREVIEW', '')
         return BulkUserResult(user_id=user.id, success=True, message=action_msg, username=user.username)
 
     # Delete existing M2M entries
@@ -533,7 +546,7 @@ async def _do_assign_promo_group(
     await db.commit()
     await db.refresh(user)
 
-    action_msg = f'Promo group set to {promo_group_id}' if promo_group_id else 'Promo group removed'
+    action_msg = get_texts('fa').t('ADMIN_BULK_PROMO_DONE', '').format(group=promo_group_id) if promo_group_id else get_texts('fa').t('ADMIN_BULK_PROMO_REMOVED', '')
     return BulkUserResult(user_id=user.id, success=True, message=action_msg, username=user.username)
 
 
@@ -547,13 +560,13 @@ async def _do_set_devices(
     device_limit = params.device_limit  # already validated
     sub = _resolve_subscription(user, sub_override)
     if not sub:
-        return BulkUserResult(user_id=user.id, success=False, message='No subscription found', username=user.username)
+        return BulkUserResult(user_id=user.id, success=False, message=get_texts('fa').t('ADMIN_BULK_NO_SUBSCRIPTION', ''), username=user.username)
 
     if dry_run:
         return BulkUserResult(
             user_id=user.id,
             success=True,
-            message=f'Would set devices to {device_limit}',
+            message=get_texts('fa').t('ADMIN_BULK_DEVICES_PREVIEW', '').format(count=device_limit),
             username=user.username,
         )
 
@@ -562,7 +575,7 @@ async def _do_set_devices(
     try:
         await require_no_cispay(db, user_id=user.id, subscription_id=sub.id)
     except ValueError as error:
-        result = BulkUserResult(user_id=user.id, success=False, message=str(error), username=user.username)
+        result = BulkUserResult(user_id=user.id, success=False, message=_recurring_guard_message(error), username=user.username)
         await db.rollback()
         return result
 
@@ -574,7 +587,7 @@ async def _do_set_devices(
     return BulkUserResult(
         user_id=user.id,
         success=True,
-        message=f'Set devices to {device_limit}',
+        message=get_texts('fa').t('ADMIN_BULK_DEVICES_DONE', '').format(count=device_limit),
         username=user.username,
     )
 
@@ -588,7 +601,7 @@ async def _do_delete_subscription(
 ) -> BulkUserResult:
     sub = _resolve_subscription(user, sub_override)
     if not sub:
-        return BulkUserResult(user_id=user.id, success=False, message='No subscription found', username=user.username)
+        return BulkUserResult(user_id=user.id, success=False, message=get_texts('fa').t('ADMIN_BULK_NO_SUBSCRIPTION', ''), username=user.username)
 
     tariff_name = sub.tariff.name if sub.tariff else f'#{sub.id}'
 
@@ -597,7 +610,7 @@ async def _do_delete_subscription(
         return BulkUserResult(
             user_id=user.id,
             success=False,
-            message=f'Skipped: {tariff_name} is active and paid (enable force_delete_active_paid to override)',
+            message=get_texts('fa').t('ADMIN_BULK_PAID_DELETE_BLOCKED', '').format(name=tariff_name),
             username=user.username,
             subscriptions=_build_subscription_info(_known_subscriptions(user, sub)),
         )
@@ -606,7 +619,7 @@ async def _do_delete_subscription(
         return BulkUserResult(
             user_id=user.id,
             success=True,
-            message=f'Would delete subscription: {tariff_name}',
+            message=get_texts('fa').t('ADMIN_BULK_DELETE_SUB_PREVIEW', '').format(name=tariff_name),
             username=user.username,
         )
 
@@ -624,7 +637,7 @@ async def _do_delete_subscription(
         return BulkUserResult(
             user_id=blocked_user_id,
             success=False,
-            message=f'Skipped: {tariff_name} has open grace access; drain/restore it first',
+            message=get_texts('fa').t('ADMIN_BULK_GRACE_DELETE_BLOCKED', '').format(name=tariff_name),
             username=blocked_username,
             subscriptions=blocked_subscriptions,
         )
@@ -651,7 +664,7 @@ async def _do_delete_subscription(
         return BulkUserResult(
             user_id=blocked_user_id,
             success=False,
-            message=f'Skipped: {tariff_name} has open grace access; drain/restore it first',
+            message=get_texts('fa').t('ADMIN_BULK_GRACE_DELETE_BLOCKED', '').format(name=tariff_name),
             username=blocked_username,
             subscriptions=blocked_subscriptions,
         )
@@ -676,7 +689,7 @@ async def _do_delete_subscription(
     return BulkUserResult(
         user_id=user.id,
         success=True,
-        message=f'Subscription deleted: {tariff_name}',
+        message=get_texts('fa').t('ADMIN_BULK_DELETE_SUB_DONE', '').format(name=tariff_name),
         username=user.username,
         subscriptions=[],
     )
@@ -698,7 +711,7 @@ async def _do_delete_user(
         return BulkUserResult(
             user_id=user_id,
             success=True,
-            message='Would permanently delete user',
+            message=get_texts('fa').t('ADMIN_BULK_DELETE_USER_PREVIEW', ''),
             username=username,
             subscriptions=[],
         )
@@ -717,18 +730,18 @@ async def _do_delete_user(
         if result.bot_deleted:
             panel_note = ''
             if params.delete_from_panel:
-                panel_note = ' + panel' if result.panel_deleted else ' (panel failed)'
+                panel_note = get_texts('fa').t('ADMIN_BULK_PANEL_DELETED', '') if result.panel_deleted else get_texts('fa').t('ADMIN_BULK_PANEL_FAILED', '')
             return BulkUserResult(
                 user_id=user_id,
                 success=True,
-                message=f'User deleted{panel_note}',
+                message=get_texts('fa').t('ADMIN_BULK_DELETE_USER_DONE', '').format(note=panel_note),
                 username=username,
                 subscriptions=[],
             )
         return BulkUserResult(
             user_id=user_id,
             success=False,
-            message='Deletion failed',
+            message=get_texts('fa').t('ADMIN_BULK_DELETE_FAILED', ''),
             username=username,
             subscriptions=[],
         )
@@ -737,7 +750,7 @@ async def _do_delete_user(
         return BulkUserResult(
             user_id=user_id,
             success=False,
-            message='Delete failed: internal error',
+            message=get_texts('fa').t('ADMIN_BULK_DELETE_INTERNAL', ''),
             username=username,
             subscriptions=[],
         )
@@ -763,7 +776,7 @@ async def _do_grant_subscription(
             return BulkUserResult(
                 user_id=user.id,
                 success=False,
-                message='Already has subscription for this tariff',
+                message=get_texts('fa').t('ADMIN_BULK_GRANT_DUPLICATE', ''),
                 username=user.username,
                 subscriptions=_build_subscription_info(subs),
             )
@@ -773,7 +786,7 @@ async def _do_grant_subscription(
             return BulkUserResult(
                 user_id=user.id,
                 success=False,
-                message='Already has an active subscription',
+                message=get_texts('fa').t('ADMIN_BULK_GRANT_ACTIVE', ''),
                 username=user.username,
                 subscriptions=_build_subscription_info(subs),
             )
@@ -782,7 +795,7 @@ async def _do_grant_subscription(
         return BulkUserResult(
             user_id=user.id,
             success=True,
-            message=f'Would grant subscription: {tariff.name} for {days} days',
+            message=get_texts('fa').t('ADMIN_BULK_GRANT_PREVIEW', '').format(name=tariff.name, days=days),
             username=user.username,
             subscriptions=_build_subscription_info(subs),
         )
@@ -807,7 +820,7 @@ async def _do_grant_subscription(
         return BulkUserResult(
             user_id=user.id,
             success=False,
-            message='Already has subscription for this tariff',
+            message=get_texts('fa').t('ADMIN_BULK_GRANT_DUPLICATE', ''),
             username=user.username,
             subscriptions=_build_subscription_info(subs),
         )
@@ -825,7 +838,7 @@ async def _do_grant_subscription(
     return BulkUserResult(
         user_id=user.id,
         success=True,
-        message=f'Subscription granted: {tariff.name} for {days} days',
+        message=get_texts('fa').t('ADMIN_BULK_GRANT_DONE', '').format(name=tariff.name, days=days),
         username=user.username,
         subscriptions=_build_subscription_info(refreshed_subs),
     )
@@ -912,7 +925,7 @@ async def _validate_and_prepare(
         if not tariff:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail='Tariff not found',
+                detail=get_texts('fa').t('ADMIN_BULK_TARIFF_NOT_FOUND', ''),
             )
 
     if action == BulkActionType.ASSIGN_PROMO_GROUP and params.promo_group_id is not None:
@@ -920,7 +933,7 @@ async def _validate_and_prepare(
         if not result.scalar_one_or_none():
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail='Promo group not found',
+                detail=get_texts('fa').t('ADMIN_BULK_PROMO_NOT_FOUND', ''),
             )
 
     return tariff
@@ -939,7 +952,7 @@ async def _execute_for_user(
     try:
         user = await get_user_by_id(db, uid)
         if not user:
-            return BulkUserResult(user_id=uid, success=False, message='User not found')
+            return BulkUserResult(user_id=uid, success=False, message=get_texts('fa').t('ADMIN_BULK_USER_NOT_FOUND', ''))
 
         if action == BulkActionType.CHANGE_TARIFF:
             result = await _do_change_tariff(db, user, params, tariff, dry_run)
@@ -951,7 +964,7 @@ async def _execute_for_user(
             handler = _ACTION_HANDLERS[action]
             result = await handler(db, user, params, dry_run)
         else:
-            result = BulkUserResult(user_id=uid, success=False, message=f'Unknown action: {action}')
+            result = BulkUserResult(user_id=uid, success=False, message=get_texts('fa').t('ADMIN_BULK_UNKNOWN_ACTION', '').format(action=action))
 
         # Attach subscription info to result when not already set
         if result.subscriptions is None:
@@ -965,7 +978,7 @@ async def _execute_for_user(
             await db.rollback()
         except Exception:
             pass
-        return BulkUserResult(user_id=uid, success=False, message='Action failed: internal error')
+        return BulkUserResult(user_id=uid, success=False, message=get_texts('fa').t('ADMIN_BULK_ACTION_FAILED', ''))
 
 
 # Actions that operate on the user, not on a specific subscription
@@ -989,12 +1002,12 @@ async def _execute_for_subscription(
     try:
         sub = await get_subscription_by_id(db, sub_id)
         if not sub:
-            return BulkUserResult(user_id=0, subscription_id=sub_id, success=False, message='Subscription not found')
+            return BulkUserResult(user_id=0, subscription_id=sub_id, success=False, message=get_texts('fa').t('ADMIN_BULK_SUBSCRIPTION_NOT_FOUND', ''))
 
         user = sub.user
         if not user:
             return BulkUserResult(
-                user_id=0, subscription_id=sub_id, success=False, message='User not found for subscription'
+                user_id=0, subscription_id=sub_id, success=False, message=get_texts('fa').t('ADMIN_BULK_SUBSCRIPTION_USER_MISSING', '')
             )
 
         if action == BulkActionType.CHANGE_TARIFF:
@@ -1004,7 +1017,7 @@ async def _execute_for_subscription(
             result = await handler(db, user, params, dry_run, sub_override=sub)
         else:
             result = BulkUserResult(
-                user_id=user.id, subscription_id=sub_id, success=False, message=f'Unknown action: {action}'
+                user_id=user.id, subscription_id=sub_id, success=False, message=get_texts('fa').t('ADMIN_BULK_UNKNOWN_ACTION', '').format(action=action)
             )
 
         result.subscription_id = sub_id
@@ -1022,7 +1035,7 @@ async def _execute_for_subscription(
             await db.rollback()
         except Exception:
             pass
-        return BulkUserResult(user_id=0, subscription_id=sub_id, success=False, message='Action failed: internal error')
+        return BulkUserResult(user_id=0, subscription_id=sub_id, success=False, message=get_texts('fa').t('ADMIN_BULK_ACTION_FAILED', ''))
 
 
 # ---------------------------------------------------------------------------
@@ -1062,7 +1075,7 @@ async def bulk_execute(
         if not allowed:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail='Permission users:delete is required for this action',
+                detail=get_texts('fa').t('ADMIN_BULK_DELETE_PERMISSION', ''),
             )
 
     # Determine target mode: subscription_ids or user_ids
@@ -1071,7 +1084,7 @@ async def bulk_execute(
     if use_subscription_ids and action in _USER_LEVEL_ACTIONS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f'Action {action} operates on users, not subscriptions. Use user_ids instead.',
+            detail=get_texts('fa').t('ADMIN_BULK_USER_LEVEL_ONLY', '').format(action=action),
         )
 
     tariff = await _validate_and_prepare(db, action, params)
@@ -1095,7 +1108,7 @@ async def bulk_execute(
             result = await _execute_for_subscription(db, sid, action, params, tariff, dry_run)
 
             results.append(result)
-            if result.message in ('Subscription not found', 'User not found for subscription'):
+            if result.message in (get_texts('fa').t('ADMIN_BULK_SUBSCRIPTION_NOT_FOUND', ''), get_texts('fa').t('ADMIN_BULK_SUBSCRIPTION_USER_MISSING', '')):
                 skipped_count += 1
             elif result.success:
                 success_count += 1
@@ -1141,7 +1154,7 @@ async def bulk_execute(
         result = await _execute_for_user(db, uid, action, params, tariff, dry_run, admin_id=admin_id)
 
         results.append(result)
-        if result.message == 'User not found':
+        if result.message == get_texts('fa').t('ADMIN_BULK_USER_NOT_FOUND', ''):
             skipped_count += 1
         elif result.success:
             success_count += 1
@@ -1193,7 +1206,7 @@ async def _stream_bulk_execute(
     for i, uid in enumerate(user_ids):
         result = await _execute_for_user(db, uid, action, params, tariff, dry_run, admin_id=admin_id)
 
-        if result.message == 'User not found':
+        if result.message == get_texts('fa').t('ADMIN_BULK_USER_NOT_FOUND', ''):
             skipped_count += 1
         elif result.success:
             success_count += 1
@@ -1254,7 +1267,7 @@ async def _stream_bulk_execute_subscriptions(
     for i, sid in enumerate(sub_ids):
         result = await _execute_for_subscription(db, sid, action, params, tariff, dry_run)
 
-        if result.message in ('Subscription not found', 'User not found for subscription'):
+        if result.message in (get_texts('fa').t('ADMIN_BULK_SUBSCRIPTION_NOT_FOUND', ''), get_texts('fa').t('ADMIN_BULK_SUBSCRIPTION_USER_MISSING', '')):
             skipped_count += 1
         elif result.success:
             success_count += 1

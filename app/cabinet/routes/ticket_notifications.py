@@ -49,6 +49,31 @@ class UnreadCountResponse(BaseModel):
     unread_count: int
 
 
+def _notification_response(notification, language: str) -> TicketNotificationResponse:
+    """Localize known legacy generated prefixes without changing stored content."""
+    response = TicketNotificationResponse.model_validate(notification)
+    if language != 'fa' or not response.message:
+        return response
+    old_prefixes = {
+        'new_ticket': (f'Новый тикет #{response.ticket_id}: ', 'TICKET_NOTIFICATION_NEW_TICKET', False),
+        'admin_reply': (f'Ответ на тикет #{response.ticket_id}: ', 'TICKET_NOTIFICATION_ADMIN_REPLY', True),
+        'user_reply': (f'Ответ в тикете #{response.ticket_id}: ', 'TICKET_NOTIFICATION_USER_REPLY', True),
+    }
+    entry = old_prefixes.get(response.notification_type)
+    if not entry:
+        return response
+    prefix, key, trailing = entry
+    if not response.message.startswith(prefix):
+        return response
+    preview = response.message[len(prefix):]
+    if trailing:
+        if not preview.endswith('...'):
+            return response
+        preview = preview[:-3]
+    message = get_texts('fa').t(key).format(ticket_id=response.ticket_id, preview=preview)
+    return response.model_copy(update={'message': message})
+
+
 # User endpoints
 @router.get('', response_model=TicketNotificationListResponse)
 async def get_user_notifications(
@@ -70,7 +95,7 @@ async def get_user_notifications(
     unread_count = await TicketNotificationCRUD.count_unread_user(db, user.id)
 
     return TicketNotificationListResponse(
-        items=[TicketNotificationResponse.model_validate(n) for n in notifications],
+        items=[_notification_response(n, user.language or 'fa') for n in notifications],
         unread_count=unread_count,
     )
 

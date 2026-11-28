@@ -30,7 +30,8 @@ def test_language_falls_back_to_ru_and_button_to_ru_button():
     assert pick_text(TEXTS, 'en') == {'title': 'Title', 'body': 'Body', 'button': 'Открыть'}
     assert pick_text(TEXTS, 'zh')['title'] == 'Заголовок <b>'
     assert pick_text(TEXTS, 'en-US')['title'] == 'Title'
-    assert pick_text(TEXTS, None)['title'] == 'Заголовок <b>'
+    with pytest.raises(ValueError, match='متن فارسی'):
+        pick_text(TEXTS, None)
 
 
 def test_bot_message_is_escaped_with_bold_title(monkeypatch):
@@ -123,3 +124,20 @@ def test_bot_message_has_no_markup_for_unknown_stored_kind(monkeypatch):
     monkeypatch.setattr(settings, 'MINIAPP_CUSTOM_URL', 'https://cab.example')
     _, markup = render_bot_message(_reminder(button_kind='weird', button_target='/x'), 'ru')
     assert markup is None
+
+
+def test_persian_reminder_with_no_language_uses_persian_without_russian_button():
+    texts = {
+        'ru': {'title': 'Русский', 'body': 'Текст', 'button': 'Открыть'},
+        'fa': {'title': 'یادآوری', 'body': 'متن یادآوری', 'button': None},
+    }
+    assert pick_text(texts, None) == {'title': 'یادآوری', 'body': 'متن یادآوری', 'button': None}
+    assert pick_text(texts, 'fa') == {'title': 'یادآوری', 'body': 'متن یادآوری', 'button': None}
+
+
+def test_persian_only_reminder_can_be_saved_and_rendered():
+    texts = {'fa': {'title': 'یادآوری', 'body': 'متن فارسی', 'button': 'باز کردن'}}
+    validated = validate_texts(texts)
+    validate_button('cabinet', '/profile', validated)
+    message, _ = render_bot_message(_reminder(texts=validated), None)
+    assert message == '<b>یادآوری</b>' + chr(10) * 2 + 'متن فارسی'

@@ -43,7 +43,7 @@ async def get_renewal_options(
     db: AsyncSession = Depends(get_cabinet_db),
     subscription_id: int | None = Query(
         None,
-        description=get_texts().t('CABINET_RENEWAL_SUBSCRIPTION_ID_PARAM', 'Subscription ID for multi-tariff'),
+        description=get_texts('fa').t('CABINET_RENEWAL_SUBSCRIPTION_ID_PARAM', 'Subscription ID for multi-tariff'),
     ),
 ):
     """Get available subscription renewal options with prices."""
@@ -118,11 +118,11 @@ async def renew_subscription(
     db: AsyncSession = Depends(get_cabinet_db),
     subscription_id: int | None = Query(
         None,
-        description=get_texts().t('CABINET_RENEWAL_SUBSCRIPTION_ID_PARAM', 'Subscription ID for multi-tariff'),
+        description=get_texts('fa').t('CABINET_RENEWAL_SUBSCRIPTION_ID_PARAM', 'Subscription ID for multi-tariff'),
     ),
 ):
     """Renew subscription (pay from balance)."""
-    texts = get_texts(user.language)
+    texts = get_texts(user.language or 'fa')
     if getattr(user, 'restriction_subscription', False):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

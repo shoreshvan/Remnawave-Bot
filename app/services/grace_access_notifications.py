@@ -147,7 +147,7 @@ async def _notify_user(bot: Any, event: GraceEvent, subscription: Subscription, 
         return
 
     user = subscription.user
-    texts = get_texts(user.language)
+    texts = get_texts(user.language or 'fa')
     if event == 'granted':
         text_key = 'GRACE_ACCESS_GRANTED_LIMITED' if details.reason == 'limited' else 'GRACE_ACCESS_GRANTED_EXPIRED'
         notification_type = NotificationType.GRACE_ACCESS_GRANTED

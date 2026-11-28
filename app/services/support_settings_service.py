@@ -51,7 +51,7 @@ def _normalize_mode(value: Any) -> str | None:
 
 
 def _language_key(language: str | None) -> str:
-    lang = (language or settings.DEFAULT_LANGUAGE).split('-')[0].lower()
+    lang = (language or 'fa').split('-')[0].lower()
     return f'SUPPORT_INFO_TEXT_{lang.upper()}'
 
 
@@ -114,7 +114,7 @@ class SupportSettingsService:
             return text
         from app.localization.texts import get_texts
 
-        lang = (language or settings.DEFAULT_LANGUAGE).split('-')[0].lower()
+        lang = (language or 'fa').split('-')[0].lower()
         return get_texts(lang).SUPPORT_INFO
 
     @classmethod

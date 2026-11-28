@@ -13,6 +13,7 @@ from app.database.models import User
 from app.keyboards.inline import get_back_keyboard
 from app.keyboards.topup_amounts import get_topup_amount_keyboard
 from app.localization.texts import get_texts
+from app.utils.formatting import format_toman_number
 from app.services.payment_service import PaymentService
 from app.states import BalanceStates
 from app.utils.decorators import error_handler
@@ -70,7 +71,7 @@ async def _create_hooshpay_payment_and_respond(
         error_text = texts.t('PAYMENT_CREATE_ERROR', 'Не удалось создать платёж. Попробуйте позже.')
         if edit_message:
             await message_or_callback.edit_text(
-                error_text, reply_markup=get_back_keyboard(db_user.language), parse_mode='HTML'
+                error_text, reply_markup=get_back_keyboard(db_user.language or 'fa'), parse_mode='HTML'
             )
         else:
             await message_or_callback.answer(error_text, parse_mode='HTML')
@@ -81,10 +82,10 @@ async def _create_hooshpay_payment_and_respond(
     # The buyer must pay payable_amount (invoice + fee + the unique-amount cents);
     # fall back to the requested amount if the provider did not return it.
     payable_kopeks = result.get('payable_amount_kopeks') or amount_kopeks
-    payable_toman = payable_kopeks // 100
+    payable_toman = format_toman_number(payable_kopeks)
 
     pay_button_text = texts.t('PAY_BUTTON', '\U0001f4b3 Оплатить {amount} تومان').format(
-        amount=f'{payable_toman:,}'.replace(',', '٬'),
+        amount=payable_toman,
     )
 
     keyboard = InlineKeyboardMarkup(
@@ -103,7 +104,7 @@ async def _create_hooshpay_payment_and_respond(
         'موجودی پس از تأیید پرداخت به‌صورت خودکار شارژ می‌شود.',
     ).format(
         name=display_name,
-        payable=f'{payable_toman:,}'.replace(',', '٬'),
+        payable=payable_toman,
         minutes=settings.HOOSHPAY_INVOICE_LIFETIME_MINUTES,
     )
 
@@ -150,7 +151,7 @@ async def process_hooshpay_payment_amount(
             texts.t('PAYMENT_AMOUNT_TOO_LOW', 'Минимальная сумма пополнения: {min_amount} تومان').format(
                 min_amount=min_amount // 100
             ),
-            reply_markup=get_back_keyboard(db_user.language),
+            reply_markup=get_back_keyboard(db_user.language or 'fa'),
             parse_mode='HTML',
         )
         return
@@ -160,7 +161,7 @@ async def process_hooshpay_payment_amount(
             texts.t('PAYMENT_AMOUNT_TOO_HIGH', 'Максимальная сумма пополнения: {max_amount} تومان').format(
                 max_amount=max_amount // 100
             ),
-            reply_markup=get_back_keyboard(db_user.language),
+            reply_markup=get_back_keyboard(db_user.language or 'fa'),
             parse_mode='HTML',
         )
         return
@@ -168,7 +169,7 @@ async def process_hooshpay_payment_amount(
     if amount_kopeks % 100 != 0:
         await message.answer(
             texts.t('HOOSHPAY_AMOUNT_MUST_BE_WHOLE', 'مبلغ باید به تومان کامل باشد (بدون خرده).'),
-            reply_markup=get_back_keyboard(db_user.language),
+            reply_markup=get_back_keyboard(db_user.language or 'fa'),
             parse_mode='HTML',
         )
         return

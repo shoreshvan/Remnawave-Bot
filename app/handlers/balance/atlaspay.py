@@ -13,6 +13,7 @@ from app.database.models import User
 from app.keyboards.inline import get_back_keyboard
 from app.keyboards.topup_amounts import get_topup_amount_keyboard
 from app.localization.texts import get_texts
+from app.utils.formatting import format_toman_number
 from app.services.payment_service import PaymentService
 from app.states import BalanceStates
 from app.utils.decorators import error_handler
@@ -74,7 +75,7 @@ async def _create_atlaspay_payment_and_respond(
         error_text = texts.t('PAYMENT_CREATE_ERROR', 'Не удалось создать платёж. Попробуйте позже.')
         if edit_message:
             await message_or_callback.edit_text(
-                error_text, reply_markup=get_back_keyboard(db_user.language), parse_mode='HTML'
+                error_text, reply_markup=get_back_keyboard(db_user.language or 'fa'), parse_mode='HTML'
             )
         else:
             await message_or_callback.answer(error_text, parse_mode='HTML')
@@ -83,7 +84,7 @@ async def _create_atlaspay_payment_and_respond(
     payment_url = result['payment_url']
     # Show the PROVIDER total (base + unique delta), never the base amount.
     total_kopeks = result.get('total_amount_kopeks') or amount_kopeks
-    total_toman = f'{total_kopeks // 100:,}'.replace(',', '٬')
+    total_toman = format_toman_number(total_kopeks)
     # Never show the sequential provider order id — trackingCode only.
     tracking = result.get('tracking_code') or result['order_id']
 
@@ -161,7 +162,7 @@ async def process_atlaspay_payment_amount(
             texts.t('PAYMENT_AMOUNT_TOO_LOW', 'Минимальная сумма пополнения: {min_amount} تومان').format(
                 min_amount=min_amount // 100
             ),
-            reply_markup=get_back_keyboard(db_user.language),
+            reply_markup=get_back_keyboard(db_user.language or 'fa'),
             parse_mode='HTML',
         )
         return
@@ -171,7 +172,7 @@ async def process_atlaspay_payment_amount(
             texts.t('PAYMENT_AMOUNT_TOO_HIGH', 'Максимальная сумма пополнения: {max_amount} تومان').format(
                 max_amount=max_amount // 100
             ),
-            reply_markup=get_back_keyboard(db_user.language),
+            reply_markup=get_back_keyboard(db_user.language or 'fa'),
             parse_mode='HTML',
         )
         return
@@ -179,7 +180,7 @@ async def process_atlaspay_payment_amount(
     if amount_kopeks % 100 != 0:
         await message.answer(
             texts.t('ATLASPAY_AMOUNT_MUST_BE_WHOLE', 'مبلغ باید به تومان کامل باشد (بدون خرده).'),
-            reply_markup=get_back_keyboard(db_user.language),
+            reply_markup=get_back_keyboard(db_user.language or 'fa'),
             parse_mode='HTML',
         )
         return

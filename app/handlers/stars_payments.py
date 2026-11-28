@@ -88,7 +88,8 @@ async def _handle_wheel_spin_payment(
                 texts.t(
                     'STARS_WHEEL_SUBSCRIPTION_REFUND',
                     '❌ Для использования колеса удачи необходима активная подписка.\n💰 {stars} Stars возвращены на баланс в виде {amount} ₽.',
-                ).format(stars=stars_amount, amount=format(kopeks_fallback / 100, '.0f')),
+                ).format(stars=stars_amount, amount=(texts.format_price(kopeks_fallback, round_kopeks=False)
+                            if texts.language == 'fa' else format(kopeks_fallback / 100, '.0f'))),
             )
             logger.warning(
                 'Wheel spin without subscription, refunded to balance',
@@ -130,7 +131,8 @@ async def _handle_wheel_spin_payment(
                     texts.t(
                         'STARS_WHEEL_LIMIT_REFUND',
                         '❌ Достигнут дневной лимит спинов.\n💰 {stars} Stars возвращены на баланс в виде {amount} ₽.',
-                    ).format(stars=stars_amount, amount=format(kopeks_fallback / 100, '.0f')),
+                    ).format(stars=stars_amount, amount=(texts.format_price(kopeks_fallback, round_kopeks=False)
+                            if texts.language == 'fa' else format(kopeks_fallback / 100, '.0f'))),
                 )
                 logger.warning(
                     'Wheel spin over daily limit, refunded to balance',
@@ -220,7 +222,10 @@ async def _handle_wheel_spin_payment(
             selected_prize.prize_type, ('STARS_WHEEL_PRIZE_GENERIC', 'Поздравляем с выигрышем!')
         )
         prize_message = texts.t(prize_key, prize_default).format(
-            amount=f'{selected_prize.prize_value / 100:.0f}',
+            amount=(
+                texts.format_price(selected_prize.prize_value, round_kopeks=False)
+                if texts.language == 'fa' else f'{selected_prize.prize_value / 100:.0f}'
+            ),
             value=selected_prize.prize_value,
             code=html.escape(generated_promocode or ''),
         )
@@ -564,7 +569,7 @@ async def handle_successful_payment(message: types.Message, db: AsyncSession, st
         )
 
         user = await get_user_by_telegram_id(db, user_id)
-        texts = get_texts(user.language if user and user.language else DEFAULT_LANGUAGE)
+        texts = get_texts(user.language if user and user.language else 'fa')
 
         if not user:
             logger.error('Пользователь не найден при обработке Stars платежа', user_id=user_id)
@@ -651,7 +656,11 @@ async def handle_successful_payment(message: types.Message, db: AsyncSession, st
         if success:
             rubles_amount = TelegramStarsService.calculate_rubles_from_stars(payment.total_amount)
             amount_kopeks = int((rubles_amount * Decimal(100)).to_integral_value(rounding=ROUND_HALF_UP))
-            amount_text = settings.format_price(amount_kopeks).replace(' ₽', '')
+            amount_text = (
+                texts.format_price(amount_kopeks, round_kopeks=False)
+                if texts.language == 'fa'
+                else settings.format_price(amount_kopeks).replace(' ₽', '')
+            )
 
             keyboard = await payment_service.build_topup_success_keyboard(user)
 

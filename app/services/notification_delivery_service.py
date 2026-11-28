@@ -397,16 +397,7 @@ class NotificationDeliveryService:
 
         try:
             # Get email template (check DB override first, then fall back to hardcoded)
-            language = user.language or ('fa' if notification_type in {
-                NotificationType.TICKET_REPLY, NotificationType.BALANCE_TOPUP, NotificationType.DAILY_DEBIT,
-                NotificationType.SUBSCRIPTION_EXPIRING, NotificationType.SUBSCRIPTION_EXPIRED,
-                NotificationType.SUBSCRIPTION_RENEWED, NotificationType.AUTOPAY_SUCCESS,
-                NotificationType.AUTOPAY_FAILED, NotificationType.DAILY_INSUFFICIENT_FUNDS,
-                NotificationType.REFERRAL_BONUS, NotificationType.REFERRAL_REGISTERED,
-                NotificationType.REFERRAL_WELCOME, NotificationType.BALANCE_CHANGE,
-                NotificationType.WITHDRAWAL_APPROVED, NotificationType.WITHDRAWAL_REJECTED,
-                NotificationType.PAYMENT_RECEIVED,
-            } else 'ru')
+            language = getattr(user, 'language', None) or 'fa'
 
             # Inject common context values used across all email templates
             context = {
@@ -424,14 +415,14 @@ class NotificationDeliveryService:
                 if context.get('formatted_amount'):
                     context['amount'] = context['formatted_amount']
                 elif 'amount_kopeks' in context:
-                    context['amount'] = settings.format_price(context['amount_kopeks'])
+                    context['amount'] = settings.format_price(context['amount_kopeks'], round_kopeks=False)
                 elif 'bonus_kopeks' in context:
-                    context['amount'] = settings.format_price(context['bonus_kopeks'])
+                    context['amount'] = settings.format_price(context['bonus_kopeks'], round_kopeks=False)
             if 'balance' not in context:
                 if context.get('formatted_balance'):
                     context['balance'] = context['formatted_balance']
                 elif 'new_balance_kopeks' in context:
-                    context['balance'] = settings.format_price(context['new_balance_kopeks'])
+                    context['balance'] = settings.format_price(context['new_balance_kopeks'], round_kopeks=False)
             if 'reason' not in context and context.get('comment'):
                 context['reason'] = context['comment']
 
@@ -637,7 +628,7 @@ class NotificationDeliveryService:
         telegram_markup: Any | None = None,
     ) -> bool:
         """Notify user about account ban."""
-        texts = get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
+        texts = get_texts(getattr(user, 'language', None) or 'fa')
         context = {
             'reason': reason or texts.t('NOTIFY_DEFAULT_BAN_REASON', ''),
         }

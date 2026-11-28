@@ -66,7 +66,7 @@ def _require_language(language: str) -> str:
     if lang not in _available_languages():
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f'Unsupported language: {lang}',
+            detail=get_texts('fa').t('CABINET_LEGAL_UNSUPPORTED_LANGUAGE').format(language=lang),
         )
     return lang
 
@@ -84,7 +84,7 @@ def _check_display_mode_writable(page_key: str, value: str | None) -> None:
     if normalized != current and _display_mode_env_locked(page_key):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail='display_mode is locked by environment variable',
+            detail=get_texts('fa').t('CABINET_LEGAL_DISPLAY_MODE_LOCKED'),
         )
 
 
@@ -306,7 +306,7 @@ async def update_privacy_policy_admin(
     admin: User = Depends(require_permission('info_pages:edit')),
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> LegalDocumentResponse:
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     items = request.items or []
     languages = [_require_language(item.language) for item in items]
     _check_display_mode_writable('privacy-policy', request.display_mode)
@@ -341,7 +341,7 @@ async def update_public_offer_admin(
     admin: User = Depends(require_permission('info_pages:edit')),
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> LegalDocumentResponse:
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     items = request.items or []
     languages = [_require_language(item.language) for item in items]
     _check_display_mode_writable('public-offer', request.display_mode)
@@ -376,7 +376,7 @@ async def update_recurrent_payments_admin(
     admin: User = Depends(require_permission('info_pages:edit')),
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> LegalDocumentResponse:
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     items = request.items or []
     languages = [_require_language(item.language) for item in items]
     _check_display_mode_writable('recurrent-payments', request.display_mode)
@@ -439,7 +439,7 @@ async def update_faq_admin(
     admin: User = Depends(require_permission('info_pages:edit')),
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> FaqResponse:
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     items = request.settings or []
     languages = [_require_language(item.language) for item in items]
     _check_display_mode_writable('faq', request.display_mode)
@@ -485,7 +485,7 @@ async def update_faq_page_admin(
     admin: User = Depends(require_permission('info_pages:edit')),
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> FaqPageItem:
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     page = await get_faq_page_by_id(db, page_id)
     if not page:
         raise HTTPException(
@@ -510,7 +510,7 @@ async def delete_faq_page_admin(
     admin: User = Depends(require_permission('info_pages:edit')),
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> None:
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     page = await get_faq_page_by_id(db, page_id)
     if not page:
         raise HTTPException(

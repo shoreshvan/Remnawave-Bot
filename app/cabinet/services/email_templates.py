@@ -1973,7 +1973,7 @@ class EmailNotificationTemplates:
                 <p>Кошти повернуто на ваш баланс.</p>
                 {self._get_cabinet_button(language)}
             """,
-            'fa': f"""\n                <h2>درخواست برداشت رد شد</h2>\n                <div class="highlight danger">\n                    <p>درخواست برداشت شما رد شد.</p>\n                    <p>مبلغ: <strong>{amount}</strong></p>\n                    {(f'<p>دلیل: {comment}</p>' if comment else '')}\n                </div>\n                <p>وجه به موجودی شما بازگردانده شده است.</p>\n                {self._get_cabinet_button(language)}\n            """,
+            'fa': f"""\n                <h2>درخواست برداشت رد شد</h2>\n                <div class="highlight danger">\n                    <p>درخواست برداشت شما رد شد.</p>\n                    <p>مبلغ: <strong>{amount}</strong></p>\n                    {(f'<p>دلیل: {comment}</p>' if comment else '')}\n                </div>\n                <p>موجودی شما تغییری نکرده است.</p>\n                {self._get_cabinet_button(language)}\n            """,
         }
 
         return {

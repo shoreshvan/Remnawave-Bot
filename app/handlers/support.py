@@ -14,12 +14,12 @@ logger = structlog.get_logger(__name__)
 
 
 async def show_support_info(callback: types.CallbackQuery, db_user: User):
-    get_texts(db_user.language)
-    support_info = SupportSettingsService.get_support_info_text(db_user.language)
+    get_texts(db_user.language or 'fa')
+    support_info = SupportSettingsService.get_support_info_text(db_user.language or 'fa')
     await edit_or_answer_photo(
         callback=callback,
         caption=support_info,
-        keyboard=get_support_keyboard(db_user.language),
+        keyboard=get_support_keyboard(db_user.language or 'fa'),
         parse_mode='HTML',
     )
     await callback.answer()
@@ -30,7 +30,7 @@ def register_handlers(dp: Dispatcher):
 
 
 async def payment_support_command(message: types.Message, db_user: User | None = None):
-    language = db_user.language if db_user else (message.from_user.language_code or settings.DEFAULT_LANGUAGE)
+    language = (db_user.language or 'fa') if db_user else (message.from_user.language_code or 'fa')
     language = 'ua' if language == 'uk' else language
     texts = get_texts(language)
     rows = []

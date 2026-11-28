@@ -20,7 +20,7 @@ logger = structlog.get_logger(__name__)
 
 
 def _get_support_settings_keyboard(language: str) -> types.InlineKeyboardMarkup:
-    texts = get_texts(language)
+    texts = get_texts(language or 'fa')
     mode = SupportSettingsService.get_system_mode()
     menu_enabled = SupportSettingsService.is_support_menu_enabled()
     admin_notif = SupportSettingsService.get_admin_ticket_notifications_enabled()
@@ -159,8 +159,8 @@ def _get_support_settings_keyboard(language: str) -> types.InlineKeyboardMarkup:
 @admin_required
 @error_handler
 async def show_support_settings(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
-    texts = get_texts(db_user.language)
-    desc = SupportSettingsService.get_support_info_text(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
+    desc = SupportSettingsService.get_support_info_text(db_user.language or 'fa')
     await callback.message.edit_text(
         texts.t('ADMIN_SUPPORT_SETTINGS_TITLE', '🛟 <b>Настройки поддержки</b>')
         + '\n\n'
@@ -170,7 +170,7 @@ async def show_support_settings(callback: types.CallbackQuery, db_user: User, db
         )
         + '\n\n'
         + desc,
-        reply_markup=_get_support_settings_keyboard(db_user.language),
+        reply_markup=_get_support_settings_keyboard(db_user.language or 'fa'),
         parse_mode='HTML',
     )
     await callback.answer()
@@ -216,7 +216,7 @@ class SupportAdvancedStates(StatesGroup):
 @admin_required
 @error_handler
 async def start_set_sla_minutes(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     await callback.message.edit_text(
         texts.t(
             'ADMIN_SUPPORT_SLA_SETUP_PROMPT',
@@ -234,7 +234,7 @@ async def start_set_sla_minutes(callback: types.CallbackQuery, db_user: User, db
 @admin_required
 @error_handler
 async def handle_sla_minutes(message: types.Message, db_user: User, db: AsyncSession, state: FSMContext):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     text = (message.text or '').strip()
     try:
         minutes = int(text)
@@ -260,7 +260,7 @@ async def handle_sla_minutes(message: types.Message, db_user: User, db: AsyncSes
 @admin_required
 @error_handler
 async def start_add_moderator(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     await callback.message.edit_text(
         texts.t(
             'ADMIN_SUPPORT_ASSIGN_MODERATOR_PROMPT',
@@ -278,7 +278,7 @@ async def start_add_moderator(callback: types.CallbackQuery, db_user: User, db: 
 @admin_required
 @error_handler
 async def start_remove_moderator(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     await callback.message.edit_text(
         texts.t(
             'ADMIN_SUPPORT_REMOVE_MODERATOR_PROMPT',
@@ -298,7 +298,7 @@ async def start_remove_moderator(callback: types.CallbackQuery, db_user: User, d
 @admin_required
 @error_handler
 async def handle_moderator_id(message: types.Message, db_user: User, db: AsyncSession, state: FSMContext):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     data = await state.get_data()
     action = data.get('action', 'add')
     text = (message.text or '').strip()
@@ -339,7 +339,7 @@ async def handle_moderator_id(message: types.Message, db_user: User, db: AsyncSe
 @admin_required
 @error_handler
 async def list_moderators(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     moderators = SupportSettingsService.get_moderators()
     if not moderators:
         await callback.answer(texts.t('ADMIN_SUPPORT_MODERATORS_EMPTY', 'Список пуст'), show_alert=True)
@@ -380,8 +380,8 @@ async def set_mode_both(callback: types.CallbackQuery, db_user: User, db: AsyncS
 @admin_required
 @error_handler
 async def start_edit_desc(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
-    texts = get_texts(db_user.language)
-    current_desc_html = SupportSettingsService.get_support_info_text(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
+    current_desc_html = SupportSettingsService.get_support_info_text(db_user.language or 'fa')
     # plain text for display-only code block
     current_desc_plain = re.sub(r'<[^<>]+>', '', current_desc_html)
 
@@ -425,9 +425,9 @@ async def start_edit_desc(callback: types.CallbackQuery, db_user: User, db: Asyn
 @admin_required
 @error_handler
 async def handle_new_desc(message: types.Message, db_user: User, db: AsyncSession, state: FSMContext):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     new_text = message.html_text or message.text
-    await SupportSettingsService.set_support_info_text(db, db_user.language, new_text)
+    await SupportSettingsService.set_support_info_text(db, db_user.language or 'fa', new_text)
     await state.clear()
     markup = types.InlineKeyboardMarkup(
         inline_keyboard=[
@@ -445,8 +445,8 @@ async def handle_new_desc(message: types.Message, db_user: User, db: AsyncSessio
 @error_handler
 async def send_desc_copy(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
     # send plain text for easy copying
-    texts = get_texts(db_user.language)
-    current_desc_html = SupportSettingsService.get_support_info_text(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
+    current_desc_html = SupportSettingsService.get_support_info_text(db_user.language or 'fa')
     current_desc_plain = re.sub(r'<[^<>]+>', '', current_desc_html)
     # attach delete button to the sent message
     markup = types.InlineKeyboardMarkup(
@@ -480,7 +480,7 @@ async def delete_sent_message(callback: types.CallbackQuery, db_user: User, db: 
         )
     except Exception:
         may_delete = False
-    texts = get_texts(db_user.language if db_user else 'ru')
+    texts = get_texts(db_user.language or 'fa' if db_user else 'fa')
     if not may_delete:
         await callback.answer(texts.ACCESS_DENIED, show_alert=True)
         return

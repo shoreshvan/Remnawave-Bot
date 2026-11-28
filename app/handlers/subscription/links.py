@@ -41,7 +41,7 @@ async def handle_connect_subscription(
         await callback.answer()
         return
 
-    texts = get_texts(db_user.language)
+    texts = get_texts((db_user.language or 'fa'))
 
     # В режиме мульти-тарифов без явного sub_id в callback — показываем выбор подписки.
     if settings.is_multi_tariff_enabled() and callback.data == 'subscription_connect':
@@ -124,7 +124,7 @@ async def handle_connect_subscription(
 
 🚀 Нажмите кнопку ниже, чтобы открыть подписку в мини-приложении Telegram:""",
             ),
-            reply_markup=add_subscription_mirror_selector(keyboard, subscription, db_user.language),
+            reply_markup=add_subscription_mirror_selector(keyboard, subscription, (db_user.language or 'fa')),
             parse_mode='HTML',
         )
 
@@ -158,7 +158,7 @@ async def handle_connect_subscription(
 
 📱 Нажмите кнопку ниже, чтобы открыть приложение:""",
             ),
-            reply_markup=add_subscription_mirror_selector(keyboard, subscription, db_user.language),
+            reply_markup=add_subscription_mirror_selector(keyboard, subscription, (db_user.language or 'fa')),
             parse_mode='HTML',
         )
 
@@ -178,7 +178,7 @@ async def handle_connect_subscription(
 
 🔗 Нажмите кнопку ниже, чтобы открыть ссылку подписки:""",
             ),
-            reply_markup=add_subscription_mirror_selector(keyboard, subscription, db_user.language),
+            reply_markup=add_subscription_mirror_selector(keyboard, subscription, (db_user.language or 'fa')),
             parse_mode='HTML',
         )
     elif connect_mode == 'happ_cryptolink':
@@ -206,7 +206,7 @@ async def handle_connect_subscription(
 
 🔗 Нажмите кнопку ниже, чтобы открыть ссылку подписки:""",
             ),
-            reply_markup=add_subscription_mirror_selector(keyboard, subscription, db_user.language),
+            reply_markup=add_subscription_mirror_selector(keyboard, subscription, (db_user.language or 'fa')),
             parse_mode='HTML',
         )
     else:
@@ -260,9 +260,9 @@ async def handle_connect_subscription(
         await callback.message.edit_text(
             device_text,
             reply_markup=add_subscription_mirror_selector(
-                get_device_selection_keyboard(db_user.language, platforms=platforms, sub_id=sub_id),
+                get_device_selection_keyboard((db_user.language or 'fa'), platforms=platforms, sub_id=sub_id),
                 subscription,
-                db_user.language,
+                (db_user.language or 'fa'),
             ),
             parse_mode='HTML',
         )
@@ -273,7 +273,7 @@ async def handle_connect_subscription(
 async def handle_open_subscription_link(
     callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext = None
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts((db_user.language or 'fa'))
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     if subscription is None:
         return
@@ -320,7 +320,7 @@ async def handle_open_subscription_link(
 
         keyboard = get_happ_cryptolink_keyboard(
             subscription_link,
-            db_user.language,
+            (db_user.language or 'fa'),
             redirect_link=redirect_link,
         )
 
@@ -328,7 +328,7 @@ async def handle_open_subscription_link(
             happ_message,
             parse_mode='HTML',
             disable_web_page_preview=True,
-            reply_markup=add_subscription_mirror_selector(keyboard, subscription, db_user.language),
+            reply_markup=add_subscription_mirror_selector(keyboard, subscription, (db_user.language or 'fa')),
         )
         await callback.answer()
         return
@@ -383,7 +383,7 @@ async def handle_open_subscription_link(
                 ]
             ),
             subscription,
-            db_user.language,
+            (db_user.language or 'fa'),
         ),
         parse_mode='HTML',
     )
@@ -394,7 +394,7 @@ async def handle_subscription_mirrors(callback: types.CallbackQuery, db_user: Us
     """Resolve each choice against the current owned subscription and current config."""
     from app.database.crud.subscription import get_subscription_by_id_for_user
 
-    texts = get_texts(db_user.language)
+    texts = get_texts((db_user.language or 'fa'))
     match = re.fullmatch(r'sub_mirrors:([1-9][0-9]{0,18}):([0-9]{1,6}):(main|[a-f0-9]{16})', callback.data or '')
     pick = re.fullmatch(r'sub_mirror_pick:([1-9][0-9]{0,18}):(main|[a-f0-9]{16})', callback.data or '')
     if not match and not pick:

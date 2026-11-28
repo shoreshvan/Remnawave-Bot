@@ -60,7 +60,7 @@ def test_withdrawal_analysis_localizes_saved_flags_without_mutating_data(languag
     text = referral_withdrawal_service.format_analysis_for_admin(analysis, language)
     assert analysis == original
     assert 'Example &lt;name&gt;' in text
-    assert '55/100' in text and '100₽' in text
+    assert '55/100' in text and ('100 تومان' in text if language == 'fa' else '100تومان' in text)
     assert localize_withdrawal_detail('custom operator detail', language) == 'custom operator detail'
     assert localize_withdrawal_detail('сумма custom₽', language) == 'сумма custom₽'
     if language in {'en', 'zh', 'fa'}:
@@ -94,3 +94,44 @@ def test_diagnostic_service_errors_have_explicit_translations(language):
     for value in referrals._DIAGNOSTIC_ERROR_KEYS:
         assert re.search('[А-Яа-яЁё]', referrals._localize_diagnostic_error(value, language)) is None
     assert referrals._localize_diagnostic_error('custom exception', language) == 'custom exception'
+
+
+@pytest.mark.asyncio
+async def test_missing_bonus_report_preserves_exact_toman(monkeypatch):
+    from app.services.referral_diagnostics_service import referral_diagnostics_service
+
+    item = SimpleNamespace(referral_full_name='کاربر', referral_username=None, referral_telegram_id=1,
+                           referrer_full_name='دعوت‌کننده', referrer_username=None, referrer_telegram_id=2,
+                           first_topup_amount_kopeks=200050, referral_bonus_amount=100025,
+                           referrer_bonus_amount=200050)
+    report = SimpleNamespace(unsupported_scheme=False, to_dict=lambda: {}, total_referrals_checked=1,
+                             referrals_with_topup=1, missing_bonuses=[item], total_missing_to_referrals=100025,
+                             total_missing_to_referrers=200050)
+    monkeypatch.setattr(referral_diagnostics_service, 'check_missing_bonuses', AsyncMock(return_value=report))
+    callback = SimpleNamespace(answer=AsyncMock(), message=SimpleNamespace(edit_text=AsyncMock()))
+    state = SimpleNamespace(update_data=AsyncMock())
+    handler = referrals.check_missing_bonuses
+    while hasattr(handler, '__wrapped__'):
+        handler = handler.__wrapped__
+    await handler(callback, SimpleNamespace(language='fa'), AsyncMock(), state)
+    text = callback.message.edit_text.await_args.args[0]
+    assert '1٬000.25 تومان' in text and '2٬000.5 تومان' in text
+    assert '3٬000.75 تومان' in text and '₽' not in text
+
+
+@pytest.mark.asyncio
+async def test_paid_bonus_report_preserves_exact_toman(monkeypatch):
+    from app.services.referral_diagnostics_service import MissingBonusReport, referral_diagnostics_service
+
+    monkeypatch.setattr(MissingBonusReport, 'from_dict', lambda _: SimpleNamespace(missing_bonuses=[object()]))
+    result = SimpleNamespace(users_fixed=1, bonuses_to_referrals=100025, bonuses_to_referrers=200050, errors=0)
+    monkeypatch.setattr(referral_diagnostics_service, 'fix_missing_bonuses', AsyncMock(return_value=result))
+    callback = SimpleNamespace(answer=AsyncMock(), message=SimpleNamespace(edit_text=AsyncMock()))
+    state = SimpleNamespace(get_data=AsyncMock(return_value={'missing_bonuses_report': {'saved': True}}),
+                            update_data=AsyncMock())
+    handler = referrals.apply_missing_bonuses
+    while hasattr(handler, '__wrapped__'):
+        handler = handler.__wrapped__
+    await handler(callback, SimpleNamespace(language='fa'), AsyncMock(), state)
+    text = callback.message.edit_text.await_args.args[0]
+    assert '1٬000.25 تومان' in text and '2٬000.5 تومان' in text and '3٬000.75 تومان' in text

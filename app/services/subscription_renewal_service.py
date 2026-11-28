@@ -394,7 +394,7 @@ class SubscriptionRenewalService:
         else:
             consume_promo_offer = bool(pricing.promo_offer_discount)
 
-        description_text = description or get_texts(user.language).t(
+        description_text = description or get_texts(user.language or 'fa').t(
             'CABINET_RENEWAL_TRANSACTION_DESCRIPTION', 'Продление подписки на {days} дней'
         ).format(days=period_days)
 

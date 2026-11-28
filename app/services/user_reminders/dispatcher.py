@@ -25,7 +25,7 @@ from app.database.crud.user_reminder import CHANNELS_BOT, list_active_reminders,
 from app.database.models import User, UserReminderState
 from app.services.notification_types import NotificationType
 from app.services.user_reminders.conditions import condition_clauses, parse_conditions
-from app.services.user_reminders.texts import render_bot_message, validate_texts
+from app.services.user_reminders.texts import _language, render_bot_message, validate_texts
 from app.utils.notification_prefs import is_promo_offers_enabled
 from app.utils.timezone import get_local_timezone
 
@@ -166,6 +166,10 @@ async def run_reminder_pass(
                 break
             after_id = users[-1].id
             for user in users:
+                if _language(user.language) == 'fa' and not reminder.texts.get('fa'):
+                    logger.warning('Напоминание не содержит персидского текста', reminder_id=reminder.id)
+                    skipped += 1
+                    continue
                 touched.add(user.id)
                 if reminder.category == 'marketing' and not is_promo_offers_enabled(user):
                     # Отписан от промо: отмечаем попыткой, чтобы он не занимал голову очереди каждый проход.

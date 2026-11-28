@@ -227,3 +227,13 @@ def test_recalculation_passes_notify_user_false() -> None:
 
     assert 'notify_user=False' in inspect.getsource(promo_group_recalculation)
     assert promo_group_notifications.notify_user_about_auto_assignment is notify_user_about_auto_assignment
+
+@pytest.mark.asyncio
+async def test_missing_language_uses_persian_and_preserves_fraction(delivery, monkeypatch):
+    monkeypatch.setattr(settings, 'DEFAULT_LANGUAGE', 'ru')
+    await notify_user_about_auto_assignment(_user(language=None), _group(name='ویژه'), 200050)
+    kwargs = delivery.await_args.kwargs
+    assert 'ویژه' in kwargs['telegram_message']
+    assert '2,000.5 تومان' in kwargs['telegram_message']
+    assert kwargs['context']['total_spent'] == '2,000.5 تومان'
+    assert 'بستن' in kwargs['telegram_markup'].inline_keyboard[0][0].text

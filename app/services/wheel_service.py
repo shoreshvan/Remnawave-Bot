@@ -430,7 +430,6 @@ class FortuneWheelService:
         Возвращает промокод (если приз - промокод), иначе None.
         """
         prize_type = prize.prize_type
-
         if prize_type == WheelPrizeType.NOTHING.value:
             logger.info('🎰 Пустой приз для user_id', user_id=user.id)
             return None
@@ -624,6 +623,8 @@ class FortuneWheelService:
         5. Создать запись WheelSpin
         6. Вернуть результат
         """
+        language = getattr(user, 'language', None) or 'fa'
+        texts = get_texts(language)
         try:
             # 1. Проверяем доступность
             availability = await self.check_availability(db, user)
@@ -631,7 +632,7 @@ class FortuneWheelService:
                 return SpinResult(
                     success=False,
                     error=availability.reason,
-                    message=self._get_error_message(availability.reason),
+                    message=self._get_error_message(availability.reason, language),
                 )
 
             config = await get_or_create_wheel_config(db)
@@ -641,7 +642,7 @@ class FortuneWheelService:
                 return SpinResult(
                     success=False,
                     error='no_prizes',
-                    message='Призы не настроены',
+                    message=texts.t('WHEEL_ERROR_PRIZES_NOT_CONFIGURED', 'Призы не настроены'),
                 )
 
             # Serialize all of this user's spins on the user row and re-check the
@@ -662,7 +663,7 @@ class FortuneWheelService:
                     return SpinResult(
                         success=False,
                         error='daily_limit_reached',
-                        message=self._get_error_message('daily_limit_reached'),
+                        message=self._get_error_message('daily_limit_reached', language),
                     )
 
             # Resolve target subscription for days payment and prize application
@@ -675,7 +676,7 @@ class FortuneWheelService:
                     return SpinResult(
                         success=False,
                         error='invalid_subscription',
-                        message='Подписка не найдена или неактивна',
+                        message=texts.t('WHEEL_ERROR_SUBSCRIPTION_NOT_FOUND', 'Подписка не найдена или неактивна'),
                     )
             elif not settings.is_multi_tariff_enabled():
                 # Single-tariff: auto-resolve
@@ -690,7 +691,7 @@ class FortuneWheelService:
                 return SpinResult(
                     success=False,
                     error='subscription_required',
-                    message='Выберите подписку для оплаты днями',
+                    message=texts.t('WHEEL_ERROR_SELECT_SUBSCRIPTION_DAYS', 'Выберите подписку для оплаты днями'),
                 )
 
             # 2. Обрабатываем оплату
@@ -699,7 +700,7 @@ class FortuneWheelService:
                     return SpinResult(
                         success=False,
                         error='cannot_pay_stars',
-                        message='Оплата Stars недоступна',
+                        message=texts.t('WHEEL_ERROR_STARS_UNAVAILABLE', 'Оплата Stars недоступна'),
                     )
                 payment_amount = config.spin_cost_stars
                 payment_value_kopeks = await self._process_stars_payment(db, user, config)
@@ -708,7 +709,7 @@ class FortuneWheelService:
                     return SpinResult(
                         success=False,
                         error='cannot_pay_days',
-                        message='Оплата днями подписки недоступна',
+                        message=texts.t('WHEEL_ERROR_DAYS_UNAVAILABLE', 'Оплата днями подписки недоступна'),
                     )
                 payment_amount = config.spin_cost_days
                 payment_value_kopeks = await self._process_days_payment(db, user, config, target_subscription)
@@ -716,7 +717,7 @@ class FortuneWheelService:
                 return SpinResult(
                     success=False,
                     error='invalid_payment_type',
-                    message='Неверный способ оплаты',
+                    message=texts.t('WHEEL_ERROR_INVALID_PAYMENT_TYPE', 'Неверный способ оплаты'),
                 )
 
             # Prize helpers reload locked user/subscription rows with populate_existing.
@@ -769,7 +770,7 @@ class FortuneWheelService:
             )
 
             # 7. Формируем результат
-            message = self._get_prize_message(selected_prize, generated_promocode)
+            message = self._get_prize_message(selected_prize, generated_promocode, language)
 
             return SpinResult(
                 success=True,
@@ -789,7 +790,7 @@ class FortuneWheelService:
             return SpinResult(
                 success=False,
                 error='payment_error',
-                message=str(e),
+                message=self._get_payment_error_message(e, language),
             )
         except Exception as e:
             await db.rollback()
@@ -797,10 +798,21 @@ class FortuneWheelService:
             return SpinResult(
                 success=False,
                 error='internal_error',
-                message='Произошла ошибка, попробуйте позже',
+                message=texts.t('WHEEL_ERROR_INTERNAL', 'Произошла ошибка, попробуйте позже'),
             )
 
-    def _get_error_message(self, reason: str | None) -> str:
+    def _get_payment_error_message(self, error: ValueError, language: str) -> str:
+        if language != 'fa':
+            return str(error)
+        keys = {
+            'Недостаточно средств на балансе': 'WHEEL_ERROR_INSUFFICIENT_BALANCE',
+            'Необходимо указать подписку для оплаты днями (мульти-тариф)': 'WHEEL_ERROR_SUBSCRIPTION_REQUIRED_MULTI',
+            'Нет активной подписки': 'WHEEL_ERROR_NO_ACTIVE_SUBSCRIPTION',
+            'Недостаточно дней подписки': 'WHEEL_ERROR_INSUFFICIENT_DAYS',
+        }
+        return get_texts('fa').t(keys.get(str(error), 'WHEEL_ERROR_INTERNAL'), '')
+
+    def _get_error_message(self, reason: str | None, language: str = 'fa') -> str:
         """Получить человекочитаемое сообщение об ошибке."""
         messages = {
             'wheel_disabled': 'Колесо удачи временно недоступно',
@@ -809,11 +821,29 @@ class FortuneWheelService:
             'no_prizes_configured': 'Призы еще не настроены',
             'insufficient_balance': 'Недостаточно средств на балансе. Пополните баланс для оплаты спина.',
         }
+        if language == 'fa':
+            key = reason.upper() if reason in messages else 'UNKNOWN'
+            return get_texts('fa').t('WHEEL_AVAILABILITY_' + key, '')
         return messages.get(reason, 'Произошла ошибка')
 
-    def _get_prize_message(self, prize: WheelPrize, promocode: str | None) -> str:
+    def _get_prize_message(self, prize: WheelPrize, promocode: str | None, language: str = 'fa') -> str:
         """Сформировать сообщение о выигрыше."""
         prize_type = prize.prize_type
+        if language == 'fa':
+            texts = get_texts('fa')
+            keys = {
+                WheelPrizeType.NOTHING.value: 'NOTHING',
+                WheelPrizeType.BALANCE_BONUS.value: 'BALANCE',
+                WheelPrizeType.SUBSCRIPTION_DAYS.value: 'DAYS',
+                WheelPrizeType.TRAFFIC_GB.value: 'TRAFFIC',
+                WheelPrizeType.PROMOCODE.value: 'PROMOCODE',
+            }
+            return texts.t('STARS_WHEEL_PRIZE_' + keys.get(prize_type, 'GENERIC'), '').format(
+                amount=texts.format_price(prize.prize_value, round_kopeks=False),
+                value=prize.prize_value,
+                code=promocode or '',
+            )
+
 
         if prize_type == WheelPrizeType.NOTHING.value:
             return 'К сожалению, в этот раз не повезло. Попробуйте еще!'

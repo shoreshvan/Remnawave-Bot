@@ -280,12 +280,18 @@ async def create_stars_invoice(
         from aiogram.types import LabeledPrice
 
         async with create_bot() as bot:
-            texts = get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
+            texts = get_texts(getattr(user, 'language', None) or 'fa')
             invoice_url = await bot.create_invoice_link(
                 title=texts.t('STARS_INVOICE_TITLE', 'Пополнение баланса VPN'),
-                description=texts.t(
-                    'STARS_BALANCE_DESCRIPTION', 'Пополнение баланса на {amount:.2f} ₽ ({stars} ⭐)'
-                ).format(amount=normalized_kopeks / 100, stars=stars_amount),
+                description=(
+                    texts.t('STARS_BALANCE_DESCRIPTION_FA', '').format(
+                        amount=texts.format_price(normalized_kopeks, round_kopeks=False), stars=stars_amount
+                    )
+                    if texts.language == 'fa'
+                    else texts.t(
+                        'STARS_BALANCE_DESCRIPTION', 'Пополнение баланса на {amount:.2f} ₽ ({stars} ⭐)'
+                    ).format(amount=normalized_kopeks / 100, stars=stars_amount)
+                ),
                 payload=payload,
                 provider_token='',
                 currency='XTR',

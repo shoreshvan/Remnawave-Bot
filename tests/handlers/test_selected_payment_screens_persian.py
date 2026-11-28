@@ -173,3 +173,34 @@ async def test_shared_invalid_amount_is_persian(persian, entered):
     message = SimpleNamespace(text=entered, successful_payment=None, answer=AsyncMock())
     await process_topup_amount(message, SimpleNamespace(language='fa'), AsyncMock())
     assert message.answer.await_args.args[0] == '❌ مبلغ نامعتبر'
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('provider', ['atlaspay', 'hooshpay', 'tonpays'])
+@pytest.mark.parametrize(('minor', 'expected'), [(260000, '2٬600'), (260050, '2٬600.5'), (260001, '2٬600.01')])
+async def test_provider_payable_amount_is_not_rounded(persian, monkeypatch, provider, minor, expected):
+    module = {'atlaspay': atlaspay, 'hooshpay': hooshpay, 'tonpays': tonpays}[provider]
+    result = dict(payment_url='https://pay.example/invoice', invoice_id='invoice', order_id='order-test', tracking_code='tracking-test',
+                  card_number='1234567890123456', card_name='نام', total_amount_kopeks=minor,
+                  payable_amount_kopeks=minor, final_amount_kopeks=minor)
+    monkeypatch.setattr(module, 'PaymentService', lambda: SimpleNamespace(
+        **{f'create_{provider}_payment': AsyncMock(return_value=result)}))
+    monkeypatch.setattr(module.settings, 'PAYMENT_BALANCE_TEMPLATE', '{description}')
+    message = SimpleNamespace(answer=AsyncMock())
+    kwargs = dict(message_or_callback=message, db_user=SimpleNamespace(id=7, telegram_id=77, language='fa'),
+                  db=AsyncMock(), amount_kopeks=250000)
+    if provider == 'tonpays':
+        kwargs['state'] = AsyncMock()
+    await getattr(module, f'_create_{provider}_payment_and_respond')(**kwargs)
+    assert f'{expected} تومان' in message.answer.await_args.args[0]
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('provider', ['atlaspay', 'hooshpay', 'nowpayments', 'tonpays'])
+async def test_invalid_amount_back_button_defaults_to_persian(persian, monkeypatch, provider):
+    module = {'atlaspay': atlaspay, 'hooshpay': hooshpay, 'nowpayments': nowpayments, 'tonpays': tonpays}[provider]
+    monkeypatch.setattr(module.settings, f'{provider.upper()}_MIN_AMOUNT_KOPEKS', 10000)
+    message = SimpleNamespace(answer=AsyncMock())
+    user = SimpleNamespace(language=None, restriction_topup=False)
+    await getattr(module, f'process_{provider}_payment_amount')(message, user, AsyncMock(), 9900, AsyncMock())
+    keyboard = message.answer.await_args.kwargs['reply_markup']
+    assert re.search('[А-Яа-яЁё]', keyboard.inline_keyboard[0][0].text) is None
+    assert re.search('[\u0600-\u06ff]', keyboard.inline_keyboard[0][0].text)

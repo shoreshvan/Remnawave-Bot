@@ -32,6 +32,7 @@ async def _resolve_subscription_for_prize(db, user_id: int):
 
 
 from app.localization.texts import get_texts
+from app.services.contests.display import contest_display_description, contest_display_name
 from app.services.contest_rotation_service import (
     GAME_ANAGRAM,
     GAME_BLITZ,
@@ -105,17 +106,19 @@ def _user_allowed(subscription) -> bool:
     }
 
 
-async def _award_prize(db: AsyncSession, user_id: int, prize_type: str, prize_value: str) -> str:
+async def _award_prize(
+    db: AsyncSession, user_id: int, prize_type: str, prize_value: str, language: str = 'fa'
+) -> str:
     """Award prize to winner."""
     if prize_type == 'days':
         try:
             days = int(prize_value)
         except ValueError:
-            return get_texts().t('CABINET_CONTESTS_ERROR_INVALID_PRIZE_VALUE', 'Error: invalid prize value')
+            return get_texts(language).t('CABINET_CONTESTS_ERROR_INVALID_PRIZE_VALUE', 'Error: invalid prize value')
 
         subscription = await _resolve_subscription_for_prize(db, user_id)
         if not subscription:
-            return get_texts().t('CABINET_CONTESTS_ERROR_SUBSCRIPTION_NOT_FOUND', 'Error: subscription not found')
+            return get_texts(language).t('CABINET_CONTESTS_ERROR_SUBSCRIPTION_NOT_FOUND', 'Error: subscription not found')
 
         # Оверлей грейса, осевший в подписке (v4.10–4.11), — не её срок: вернуть до расчёта.
         from app.services.grace_access_echo import undo_grace_overlay_echo
@@ -131,7 +134,7 @@ async def _award_prize(db: AsyncSession, user_id: int, prize_type: str, prize_va
         await db.refresh(subscription)
 
         logger.info('🎁 Extended subscription for user by days (contest prize)', user_id=user_id, days=days)
-        return get_texts().t(
+        return get_texts(language).t(
             'CABINET_CONTESTS_PRIZE_DAYS_APPLIED', 'Subscription extended by {days} days'
         ).format(days=days)
 
@@ -141,11 +144,11 @@ async def _award_prize(db: AsyncSession, user_id: int, prize_type: str, prize_va
         try:
             amount = float(prize_value)
         except ValueError:
-            return get_texts().t('CABINET_CONTESTS_ERROR_INVALID_PRIZE_VALUE', 'Error: invalid prize value')
+            return get_texts(language).t('CABINET_CONTESTS_ERROR_INVALID_PRIZE_VALUE', 'Error: invalid prize value')
 
         user = await get_user_by_id(db, user_id)
         if not user:
-            return get_texts().t('CABINET_CONTESTS_ERROR_USER_NOT_FOUND', 'Error: user not found')
+            return get_texts(language).t('CABINET_CONTESTS_ERROR_USER_NOT_FOUND', 'Error: user not found')
 
         from app.database.crud.user import lock_user_for_update
 
@@ -155,12 +158,12 @@ async def _award_prize(db: AsyncSession, user_id: int, prize_type: str, prize_va
         await db.refresh(user)
 
         logger.info('🎁 Added to balance for user (contest prize)', amount=amount, user_id=user_id)
-        return get_texts().t(
+        return get_texts(language).t(
             'CABINET_CONTESTS_PRIZE_BALANCE_APPLIED', 'Balance increased by {amount}'
-        ).format(amount=amount)
+        ).format(amount=get_texts(language).format_price(int(round(amount * 100)), round_kopeks=False) if language == 'fa' else amount)
 
     logger.warning('Unknown prize type', prize_type=prize_type)
-    return get_texts().t(
+    return get_texts(language).t(
         'CABINET_CONTESTS_PRIZE_TYPE_UNSUPPORTED', "Prize type '{prize_type}' not supported"
     ).format(prize_type=prize_type)
 
@@ -217,7 +220,7 @@ async def get_contests(
     if not _user_allowed(subscription):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=get_texts().t(
+            detail=get_texts(user.language or 'fa').t(
                 'CABINET_CONTESTS_SUBSCRIPTION_REQUIRED',
                 'Contests are only available for users with active or trial subscriptions',
             ),
@@ -235,18 +238,22 @@ async def get_contests(
             unique_templates[tpl_slug] = rnd
 
     contests = []
-    cabinet_texts = get_texts(user.language or settings.DEFAULT_LANGUAGE)
+    cabinet_texts = get_texts(user.language or 'fa')
     for tpl_slug, rnd in unique_templates.items():
         # Check if user already played this round
         attempt = await get_attempt(db, rnd.id, user.id)
         tpl_slug_key = ((rnd.template.slug if rnd.template else tpl_slug) or '').upper()
         if rnd.template and tpl_slug_key:
-            tpl_name = cabinet_texts.t(f'CONTEST_TEMPLATE_{tpl_slug_key}_NAME', rnd.template.name)
-            tpl_description = (
-                cabinet_texts.t(f'CONTEST_TEMPLATE_{tpl_slug_key}_DESC', rnd.template.description)
-                if rnd.template.description
-                else None
-            )
+            if cabinet_texts.language == 'fa':
+                tpl_name = contest_display_name(rnd.template, 'fa')
+                tpl_description = contest_display_description(rnd.template, 'fa')
+            else:
+                tpl_name = cabinet_texts.t(f'CONTEST_TEMPLATE_{tpl_slug_key}_NAME', rnd.template.name)
+                tpl_description = (
+                    cabinet_texts.t(f'CONTEST_TEMPLATE_{tpl_slug_key}_DESC', rnd.template.description)
+                    if rnd.template.description
+                    else None
+                )
         else:
             tpl_name = rnd.template.name if rnd.template else tpl_slug
             tpl_description = rnd.template.description if rnd.template else None
@@ -279,7 +286,7 @@ async def get_contest_game(
     if not _user_allowed(subscription):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=get_texts().t(
+            detail=get_texts(user.language or 'fa').t(
                 'CABINET_CONTESTS_SUBSCRIPTION_REQUIRED',
                 'Contests are only available for users with active or trial subscriptions',
             ),
@@ -291,13 +298,13 @@ async def get_contest_game(
     if not round_obj:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=get_texts().t('CABINET_CONTESTS_ROUND_NOT_FOUND', 'Contest round not found or already finished'),
+            detail=get_texts(user.language or 'fa').t('CABINET_CONTESTS_ROUND_NOT_FOUND', 'Contest round not found or already finished'),
         )
 
     if not round_obj.template or not round_obj.template.is_enabled:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=get_texts().t('CABINET_CONTESTS_DISABLED', 'This contest is disabled'),
+            detail=get_texts(user.language or 'fa').t('CABINET_CONTESTS_DISABLED', 'This contest is disabled'),
         )
 
     # Check if already played
@@ -305,7 +312,7 @@ async def get_contest_game(
     if attempt:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=get_texts().t('CABINET_CONTESTS_ALREADY_PLAYED', 'You have already played this round'),
+            detail=get_texts(user.language or 'fa').t('CABINET_CONTESTS_ALREADY_PLAYED', 'You have already played this round'),
         )
 
     tpl = round_obj.template
@@ -323,7 +330,7 @@ async def get_contest_game(
             'secret': secret,
             'grid_size': rows * cols,
         }
-        instructions = get_texts().t(
+        instructions = get_texts(user.language or 'fa').t(
             'CABINET_CONTESTS_INSTRUCTIONS_QUEST', 'Select one of the nodes in the grid. Find the hidden server!'
         )
 
@@ -334,7 +341,7 @@ async def get_contest_game(
             'total': total,
             'secret': secret,
         }
-        instructions = get_texts().t(
+        instructions = get_texts(user.language or 'fa').t(
             'CABINET_CONTESTS_INSTRUCTIONS_LOCKS', 'Find the unlocked button among the locks!'
         )
 
@@ -345,7 +352,7 @@ async def get_contest_game(
         game_data = {
             'flags': shuffled_flags,
         }
-        instructions = get_texts().t('CABINET_CONTESTS_INSTRUCTIONS_SERVER', 'Choose a server by clicking on a flag!')
+        instructions = get_texts(user.language or 'fa').t('CABINET_CONTESTS_INSTRUCTIONS_SERVER', 'Choose a server by clicking on a flag!')
 
     elif game_type == GAME_CIPHER:
         question = round_obj.payload.get('question', '')
@@ -353,7 +360,7 @@ async def get_contest_game(
             'question': question,
             'input_type': 'text',
         }
-        instructions = get_texts().t(
+        instructions = get_texts(user.language or 'fa').t(
             'CABINET_CONTESTS_INSTRUCTIONS_CIPHER', 'Decrypt the cipher and enter the answer!'
         )
 
@@ -365,7 +372,7 @@ async def get_contest_game(
             'question': ' '.join(emoji_list),
             'input_type': 'text',
         }
-        instructions = get_texts().t('CABINET_CONTESTS_INSTRUCTIONS_EMOJI', 'Guess the service by emojis!')
+        instructions = get_texts(user.language or 'fa').t('CABINET_CONTESTS_INSTRUCTIONS_EMOJI', 'Guess the service by emojis!')
 
     elif game_type == GAME_ANAGRAM:
         letters = round_obj.payload.get('letters', '')
@@ -373,18 +380,18 @@ async def get_contest_game(
             'letters': letters,
             'input_type': 'text',
         }
-        instructions = get_texts().t('CABINET_CONTESTS_INSTRUCTIONS_ANAGRAM', 'Make a word from the given letters!')
+        instructions = get_texts(user.language or 'fa').t('CABINET_CONTESTS_INSTRUCTIONS_ANAGRAM', 'Make a word from the given letters!')
 
     elif game_type == GAME_BLITZ:
         game_data = {
-            'button_text': get_texts().t('CABINET_CONTESTS_BLITZ_BUTTON', "I'm here!"),
+            'button_text': get_texts(user.language or 'fa').t('CABINET_CONTESTS_BLITZ_BUTTON', "I'm here!"),
         }
-        instructions = get_texts().t('CABINET_CONTESTS_INSTRUCTIONS_BLITZ', 'Click the button as fast as you can!')
+        instructions = get_texts(user.language or 'fa').t('CABINET_CONTESTS_INSTRUCTIONS_BLITZ', 'Click the button as fast as you can!')
 
     else:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=get_texts().t('CABINET_CONTESTS_UNKNOWN_TYPE', 'Unknown contest type'),
+            detail=get_texts(user.language or 'fa').t('CABINET_CONTESTS_UNKNOWN_TYPE', 'Unknown contest type'),
         )
 
     return ContestGameData(
@@ -408,7 +415,7 @@ async def submit_contest_answer(
     if not _user_allowed(subscription):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=get_texts().t(
+            detail=get_texts(user.language or 'fa').t(
                 'CABINET_CONTESTS_SUBSCRIPTION_REQUIRED',
                 'Contests are only available for users with active or trial subscriptions',
             ),
@@ -420,7 +427,7 @@ async def submit_contest_answer(
     if not round_obj:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=get_texts().t('CABINET_CONTESTS_ROUND_NOT_FOUND', 'Contest round not found or already finished'),
+            detail=get_texts(user.language or 'fa').t('CABINET_CONTESTS_ROUND_NOT_FOUND', 'Contest round not found or already finished'),
         )
 
     # Check if already played
@@ -428,7 +435,7 @@ async def submit_contest_answer(
     if attempt:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=get_texts().t('CABINET_CONTESTS_ALREADY_PLAYED', 'You have already played this round'),
+            detail=get_texts(user.language or 'fa').t('CABINET_CONTESTS_ALREADY_PLAYED', 'You have already played this round'),
         )
 
     tpl = round_obj.template
@@ -464,10 +471,10 @@ async def submit_contest_answer(
 
     if is_winner:
         await increment_winner_count(db, round_obj)
-        prize_text = await _award_prize(db, user.id, tpl.prize_type, tpl.prize_value)
+        prize_text = await _award_prize(db, user.id, tpl.prize_type, tpl.prize_value, user.language or 'fa')
         return ContestResult(
             is_winner=True,
-            message=get_texts().t(
+            message=get_texts(user.language or 'fa').t(
                 'CABINET_CONTESTS_WINNER_MESSAGE', '🎉 Congratulations! You won! {prize_text}'
             ).format(prize_text=prize_text),
             prize_type=tpl.prize_type,
@@ -475,26 +482,26 @@ async def submit_contest_answer(
         )
     lose_messages = {
         GAME_QUEST: [
-            get_texts().t('CABINET_CONTESTS_LOSE_QUEST_1', 'Empty node'),
-            get_texts().t('CABINET_CONTESTS_LOSE_QUEST_2', 'Wrong server'),
-            get_texts().t('CABINET_CONTESTS_LOSE_QUEST_3', 'Try another'),
+            get_texts(user.language or 'fa').t('CABINET_CONTESTS_LOSE_QUEST_1', 'Empty node'),
+            get_texts(user.language or 'fa').t('CABINET_CONTESTS_LOSE_QUEST_2', 'Wrong server'),
+            get_texts(user.language or 'fa').t('CABINET_CONTESTS_LOSE_QUEST_3', 'Try another'),
         ],
         GAME_LOCKS: [
-            get_texts().t('CABINET_CONTESTS_LOSE_LOCKS_1', 'Locked'),
-            get_texts().t('CABINET_CONTESTS_LOSE_LOCKS_2', 'No access'),
-            get_texts().t('CABINET_CONTESTS_LOSE_LOCKS_3', 'Try again'),
+            get_texts(user.language or 'fa').t('CABINET_CONTESTS_LOSE_LOCKS_1', 'Locked'),
+            get_texts(user.language or 'fa').t('CABINET_CONTESTS_LOSE_LOCKS_2', 'No access'),
+            get_texts(user.language or 'fa').t('CABINET_CONTESTS_LOSE_LOCKS_3', 'Try again'),
         ],
         GAME_SERVER: [
-            get_texts().t('CABINET_CONTESTS_LOSE_SERVER_1', 'Server overloaded'),
-            get_texts().t('CABINET_CONTESTS_LOSE_SERVER_2', 'No response'),
-            get_texts().t('CABINET_CONTESTS_LOSE_SERVER_3', 'Try tomorrow'),
+            get_texts(user.language or 'fa').t('CABINET_CONTESTS_LOSE_SERVER_1', 'Server overloaded'),
+            get_texts(user.language or 'fa').t('CABINET_CONTESTS_LOSE_SERVER_2', 'No response'),
+            get_texts(user.language or 'fa').t('CABINET_CONTESTS_LOSE_SERVER_3', 'Try tomorrow'),
         ],
     }
     messages = lose_messages.get(
         tpl.slug,
         [
-            get_texts().t('CABINET_CONTESTS_LOSE_DEFAULT_1', 'Incorrect'),
-            get_texts().t('CABINET_CONTESTS_LOSE_DEFAULT_2', 'Try again next round'),
+            get_texts(user.language or 'fa').t('CABINET_CONTESTS_LOSE_DEFAULT_1', 'Incorrect'),
+            get_texts(user.language or 'fa').t('CABINET_CONTESTS_LOSE_DEFAULT_2', 'Try again next round'),
         ],
     )
     return ContestResult(

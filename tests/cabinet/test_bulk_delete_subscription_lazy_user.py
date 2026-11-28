@@ -103,7 +103,7 @@ async def test_active_paid_skip_reports_target_without_collection():
     result = await bulk._do_delete_subscription(MagicMock(), user, params, dry_run=False, sub_override=sub)
 
     assert result.success is False
-    assert 'Skipped' in result.message
+    assert 'فعال و پولی' in result.message
     assert [info.id for info in result.subscriptions] == [sub.id]
 
 

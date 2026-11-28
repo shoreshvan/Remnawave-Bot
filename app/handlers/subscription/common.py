@@ -219,12 +219,19 @@ def get_localized_value(values: Any, language: str, default_language: str = 'en'
         return ''
 
     candidates: list[str] = []
-    normalized_language = (language or '').strip().lower()
+    normalized_language = (language or 'fa').strip().lower()
 
     if normalized_language:
         candidates.append(normalized_language)
         if '-' in normalized_language:
             candidates.append(normalized_language.split('-')[0])
+
+    if normalized_language.split('-')[0] == 'fa':
+        for candidate in candidates:
+            value = values.get(candidate)
+            if isinstance(value, str) and value.strip():
+                return value
+        return ''
 
     default_language = (default_language or '').strip().lower()
     if default_language and default_language not in candidates:
@@ -247,6 +254,7 @@ def get_localized_value(values: Any, language: str, default_language: str = 'en'
 def render_guide_blocks(blocks: list[dict], language: str) -> str:
     """Render block-format guide steps to HTML text."""
     parts: list[str] = []
+    missing_persian = False
     step_num = 1
     for block in blocks:
         if not isinstance(block, dict):
@@ -257,8 +265,14 @@ def render_guide_blocks(blocks: list[dict], language: str) -> str:
             get_localized_value(title, language) if isinstance(title, dict) else str(title or '')
         )
         desc_text = html_mod.escape(get_localized_value(desc, language) if isinstance(desc, dict) else str(desc or ''))
+        if (language or 'fa').split('-')[0].lower() == 'fa':
+            missing_persian |= any(
+                isinstance(value, dict) and any(isinstance(item, str) and item.strip() for item in value.values())
+                and not get_localized_value(value, 'fa')
+                for value in (title, desc)
+            )
         if title_text or desc_text:
-            step = get_texts(language).t('SUBSCRIPTION_UI_GUIDE_STEP', '<b>Шаг {step}').format(step=step_num)
+            step = get_texts(language or 'fa').t('SUBSCRIPTION_UI_GUIDE_STEP', '<b>Шаг {step}').format(step=step_num)
             if title_text:
                 step += f' - {title_text}'
             step += ':</b>'
@@ -266,6 +280,8 @@ def render_guide_blocks(blocks: list[dict], language: str) -> str:
                 step += f'\n{desc_text}'
             parts.append(step)
             step_num += 1
+    if missing_persian:
+        parts.append(get_texts('fa').t('SUBSCRIPTION_GUIDE_PERSIAN_MISSING'))
     return '\n\n'.join(parts)
 
 

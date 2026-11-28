@@ -111,7 +111,7 @@ async def test_legacy_faq_requires_server_permission(monkeypatch, method, path, 
     app = FastAPI()
     app.include_router(admin_info_pages.router)
     app.dependency_overrides[get_cabinet_db] = lambda: AsyncMock()
-    app.dependency_overrides[get_current_cabinet_user] = lambda: SimpleNamespace(id=9)
+    app.dependency_overrides[get_current_cabinet_user] = lambda: SimpleNamespace(id=9, language='fa')
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://cabinet.example') as client:
         response = await client.request(
             method,

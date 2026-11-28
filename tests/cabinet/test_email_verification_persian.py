@@ -60,6 +60,24 @@ async def test_resend(persian, functions, case, code, key):
 
 
 @pytest.mark.asyncio
+async def test_resend_without_saved_language_uses_persian(persian, functions):
+    send = AsyncMock(return_value=True)
+    functions.update(_issue_verification_email=send)
+    user = SimpleNamespace(language=None, email='test@example.com', email_verified=False, first_name='نام')
+    db = AsyncMock()
+    await functions['resend_verification'](user, db)
+    send.assert_awaited_once_with(db, user, language='fa', username='نام')
+
+
+def test_standalone_registration_defaults_to_persian_and_preserves_explicit_language():
+    from app.cabinet.schemas.auth import EmailRegisterStandaloneRequest
+
+    args = {'email': 'test@example.com', 'password': 'password123'}
+    assert EmailRegisterStandaloneRequest(**args).language == 'fa'
+    assert EmailRegisterStandaloneRequest(**args, language='en').language == 'en'
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(('case', 'code', 'key'), [
     ('limited', 429, 'CABINET_LOGIN_RATE_LIMIT'),
     ('missing', 400, 'CABINET_EMAIL_INVALID_VERIFICATION_TOKEN'),

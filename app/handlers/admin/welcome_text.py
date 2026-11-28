@@ -147,19 +147,19 @@ async def show_welcome_text_panel(callback: types.CallbackQuery, db_user: User, 
     welcome_settings = await get_current_welcome_text_settings(db)
     status_emoji = '🟢' if welcome_settings['is_enabled'] else '🔴'
     status_text = (
-        get_texts(db_user.language).t('ADMIN_WELCOME_UI_002', 'включено')
+        get_texts(db_user.language or 'fa').t('ADMIN_WELCOME_UI_002', 'включено')
         if welcome_settings['is_enabled']
-        else get_texts(db_user.language).t('ADMIN_WELCOME_UI_003', 'отключено')
+        else get_texts(db_user.language or 'fa').t('ADMIN_WELCOME_UI_003', 'отключено')
     )
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
+        get_texts(db_user.language or 'fa')
         .t(
             'ADMIN_WELCOME_UI_009',
             '👋 Управление приветственным текстом\n\n{v0} <b>Статус:</b> {v1}\n\nЗдесь вы можете управлять текстом, который показывается новым пользователям после регистрации.\n\n💡 Доступные плейсхолдеры для автозамены:',
         )
         .format(v0=status_emoji, v1=status_text),
-        reply_markup=get_welcome_text_keyboard(db_user.language, welcome_settings['is_enabled']),
+        reply_markup=get_welcome_text_keyboard(db_user.language or 'fa', welcome_settings['is_enabled']),
         parse_mode='HTML',
     )
     await callback.answer()
@@ -172,24 +172,24 @@ async def toggle_welcome_text(callback: types.CallbackQuery, db_user: User, db: 
 
     status_emoji = '🟢' if new_status else '🔴'
     status_text = (
-        get_texts(db_user.language).t('ADMIN_WELCOME_UI_002', 'включено')
+        get_texts(db_user.language or 'fa').t('ADMIN_WELCOME_UI_002', 'включено')
         if new_status
-        else get_texts(db_user.language).t('ADMIN_WELCOME_UI_003', 'отключено')
+        else get_texts(db_user.language or 'fa').t('ADMIN_WELCOME_UI_003', 'отключено')
     )
     action_text = (
-        get_texts(db_user.language).t('ADMIN_WELCOME_UI_004', 'включены')
+        get_texts(db_user.language or 'fa').t('ADMIN_WELCOME_UI_004', 'включены')
         if new_status
-        else get_texts(db_user.language).t('ADMIN_WELCOME_UI_005', 'отключены')
+        else get_texts(db_user.language or 'fa').t('ADMIN_WELCOME_UI_005', 'отключены')
     )
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
+        get_texts(db_user.language or 'fa')
         .t(
             'ADMIN_WELCOME_UI_010',
             '👋 Управление приветственным текстом\n\n{v0} <b>Статус:</b> {v1}\n\n✅ Приветственные сообщения {v2}!\n\nЗдесь вы можете управлять текстом, который показывается новым пользователям после регистрации.\n\n💡 Доступные плейсхолдеры для автозамены:',
         )
         .format(v0=status_emoji, v1=status_text, v2=action_text),
-        reply_markup=get_welcome_text_keyboard(db_user.language, new_status),
+        reply_markup=get_welcome_text_keyboard(db_user.language or 'fa', new_status),
         parse_mode='HTML',
     )
     await callback.answer()
@@ -203,28 +203,28 @@ async def show_current_welcome_text(callback: types.CallbackQuery, db_user: User
     is_enabled = welcome_settings['is_enabled']
 
     if not welcome_settings['id']:
-        status = get_texts(db_user.language).t('ADMIN_WELCOME_UI_006', '📝 Используется стандартный текст:')
+        status = get_texts(db_user.language or 'fa').t('ADMIN_WELCOME_UI_006', '📝 Используется стандартный текст:')
     else:
-        status = get_texts(db_user.language).t('ADMIN_WELCOME_UI_007', '📝 Текущий приветственный текст:')
+        status = get_texts(db_user.language or 'fa').t('ADMIN_WELCOME_UI_007', '📝 Текущий приветственный текст:')
 
     status_emoji = '🟢' if is_enabled else '🔴'
     status_text = (
-        get_texts(db_user.language).t('ADMIN_WELCOME_UI_002', 'включено')
+        get_texts(db_user.language or 'fa').t('ADMIN_WELCOME_UI_002', 'включено')
         if is_enabled
-        else get_texts(db_user.language).t('ADMIN_WELCOME_UI_003', 'отключено')
+        else get_texts(db_user.language or 'fa').t('ADMIN_WELCOME_UI_003', 'отключено')
     )
 
     placeholders = get_available_placeholders(language=db_user.language)
     placeholders_text = '\n'.join([f'• <code>{key}</code> - {desc}' for key, desc in placeholders.items()])
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
+        get_texts(db_user.language or 'fa')
         .t(
             'ADMIN_WELCOME_UI_011',
             '{v0} <b>Статус:</b> {v1}\n\n{v2}\n\n<code>{v3}</code>\n\n💡 Доступные плейсхолдеры:\n{v4}',
         )
         .format(v0=status_emoji, v1=status_text, v2=status, v3=html.escape(current_text), v4=placeholders_text),
-        reply_markup=get_welcome_text_keyboard(db_user.language, is_enabled),
+        reply_markup=get_welcome_text_keyboard(db_user.language or 'fa', is_enabled),
         parse_mode='HTML',
     )
     await callback.answer()
@@ -238,7 +238,7 @@ async def show_placeholders_help(callback: types.CallbackQuery, db_user: User, d
     placeholders_text = '\n'.join([f'• <code>{key}</code>\n  {desc}' for key, desc in placeholders.items()])
 
     help_text = (
-        get_texts(db_user.language)
+        get_texts(db_user.language or 'fa')
         .t(
             'ADMIN_WELCOME_UI_001',
             "💡 Доступные плейсхолдеры для автозамены:\n\n{v0}\n\n📌 Примеры использования:\n• <code>Привет, {{user_name}}! Добро пожаловать!</code>\n• <code>Здравствуйте, {{first_name}}! Рады видеть вас!</code>\n• <code>Привет, {{username}}! Спасибо за регистрацию!</code>\n\nПри отсутствии данных пользователя используется слово 'друг'.",
@@ -248,7 +248,7 @@ async def show_placeholders_help(callback: types.CallbackQuery, db_user: User, d
 
     await callback.message.edit_text(
         help_text,
-        reply_markup=get_welcome_text_keyboard(db_user.language, welcome_settings['is_enabled']),
+        reply_markup=get_welcome_text_keyboard(db_user.language or 'fa', welcome_settings['is_enabled']),
         parse_mode='HTML',
     )
     await callback.answer()
@@ -262,7 +262,7 @@ async def show_formatting_help(callback: types.CallbackQuery, db_user: User, db:
 
     await callback.message.edit_text(
         formatting_info,
-        reply_markup=get_welcome_text_keyboard(db_user.language, welcome_settings['is_enabled']),
+        reply_markup=get_welcome_text_keyboard(db_user.language or 'fa', welcome_settings['is_enabled']),
         parse_mode='HTML',
     )
     await callback.answer()
@@ -278,7 +278,7 @@ async def start_edit_welcome_text(callback: types.CallbackQuery, state: FSMConte
     placeholders_text = '\n'.join([f'• <code>{key}</code> - {desc}' for key, desc in placeholders.items()])
 
     await callback.message.edit_text(
-        get_texts(db_user.language)
+        get_texts(db_user.language or 'fa')
         .t(
             'ADMIN_WELCOME_UI_012',
             '📝 Редактирование приветственного текста\n\nТекущий текст:\n<code>{v0}</code>\n\n💡 Доступные плейсхолдеры:\n{v1}\n\nОтправьте новый текст:',
@@ -298,13 +298,13 @@ async def process_welcome_text_edit(message: types.Message, state: FSMContext, d
 
     if len(new_text) < 10:
         await message.answer(
-            get_texts(db_user.language).t('ADMIN_WELCOME_UI_015', '❌ Текст слишком короткий! Минимум 10 символов.')
+            get_texts(db_user.language or 'fa').t('ADMIN_WELCOME_UI_015', '❌ Текст слишком короткий! Минимум 10 символов.')
         )
         return
 
     if len(new_text) > 4000:
         await message.answer(
-            get_texts(db_user.language).t('ADMIN_WELCOME_UI_016', '❌ Текст слишком длинный! Максимум 4000 символов.')
+            get_texts(db_user.language or 'fa').t('ADMIN_WELCOME_UI_016', '❌ Текст слишком длинный! Максимум 4000 символов.')
         )
         return
 
@@ -312,7 +312,7 @@ async def process_welcome_text_edit(message: types.Message, state: FSMContext, d
     is_valid, error_msg = validate_html_tags(new_text, language=db_user.language)
     if not is_valid:
         await message.answer(
-            get_texts(db_user.language)
+            get_texts(db_user.language or 'fa')
             .t('ADMIN_WELCOME_UI_017', '❌ Ошибка в HTML-разметке:\n\n{v0}')
             .format(v0=error_msg)
         )
@@ -324,31 +324,31 @@ async def process_welcome_text_edit(message: types.Message, state: FSMContext, d
         welcome_settings = await get_current_welcome_text_settings(db)
         status_emoji = '🟢' if welcome_settings['is_enabled'] else '🔴'
         status_text = (
-            get_texts(db_user.language).t('ADMIN_WELCOME_UI_002', 'включено')
+            get_texts(db_user.language or 'fa').t('ADMIN_WELCOME_UI_002', 'включено')
             if welcome_settings['is_enabled']
-            else get_texts(db_user.language).t('ADMIN_WELCOME_UI_003', 'отключено')
+            else get_texts(db_user.language or 'fa').t('ADMIN_WELCOME_UI_003', 'отключено')
         )
 
         placeholders = get_available_placeholders(language=db_user.language)
         placeholders_text = '\n'.join([f'• <code>{key}</code>' for key in placeholders.keys()])
 
         await message.answer(
-            get_texts(db_user.language)
+            get_texts(db_user.language or 'fa')
             .t(
                 'ADMIN_WELCOME_UI_018',
                 '✅ Приветственный текст успешно обновлен!\n\n{v0} <b>Статус:</b> {v1}\n\nНовый текст:\n<code>{v2}</code>\n\n💡 Будут заменяться плейсхолдеры: {v3}',
             )
             .format(v0=status_emoji, v1=status_text, v2=html.escape(new_text), v3=placeholders_text),
-            reply_markup=get_welcome_text_keyboard(db_user.language, welcome_settings['is_enabled']),
+            reply_markup=get_welcome_text_keyboard(db_user.language or 'fa', welcome_settings['is_enabled']),
             parse_mode='HTML',
         )
     else:
         welcome_settings = await get_current_welcome_text_settings(db)
         await message.answer(
-            get_texts(db_user.language).t(
+            get_texts(db_user.language or 'fa').t(
                 'ADMIN_WELCOME_UI_019', '❌ Ошибка при сохранении текста. Попробуйте еще раз.'
             ),
-            reply_markup=get_welcome_text_keyboard(db_user.language, welcome_settings['is_enabled']),
+            reply_markup=get_welcome_text_keyboard(db_user.language or 'fa', welcome_settings['is_enabled']),
         )
 
     await state.clear()
@@ -364,26 +364,26 @@ async def reset_welcome_text(callback: types.CallbackQuery, db_user: User, db: A
         welcome_settings = await get_current_welcome_text_settings(db)
         status_emoji = '🟢' if welcome_settings['is_enabled'] else '🔴'
         status_text = (
-            get_texts(db_user.language).t('ADMIN_WELCOME_UI_002', 'включено')
+            get_texts(db_user.language or 'fa').t('ADMIN_WELCOME_UI_002', 'включено')
             if welcome_settings['is_enabled']
-            else get_texts(db_user.language).t('ADMIN_WELCOME_UI_003', 'отключено')
+            else get_texts(db_user.language or 'fa').t('ADMIN_WELCOME_UI_003', 'отключено')
         )
 
         await callback.message.edit_text(
-            get_texts(db_user.language)
+            get_texts(db_user.language or 'fa')
             .t(
                 'ADMIN_WELCOME_UI_020',
                 '✅ Приветственный текст сброшен на стандартный!\n\n{v0} <b>Статус:</b> {v1}\n\nСтандартный текст:\n<code>{v2}</code>\n\n💡 Плейсхолдер <code>{{user_name}}</code> будет заменяться на имя пользователя',
             )
             .format(v0=status_emoji, v1=status_text, v2=html.escape(default_text)),
-            reply_markup=get_welcome_text_keyboard(db_user.language, welcome_settings['is_enabled']),
+            reply_markup=get_welcome_text_keyboard(db_user.language or 'fa', welcome_settings['is_enabled']),
             parse_mode='HTML',
         )
     else:
         welcome_settings = await get_current_welcome_text_settings(db)
         await callback.message.edit_text(
-            get_texts(db_user.language).t('ADMIN_WELCOME_UI_021', '❌ Ошибка при сбросе текста. Попробуйте еще раз.'),
-            reply_markup=get_welcome_text_keyboard(db_user.language, welcome_settings['is_enabled']),
+            get_texts(db_user.language or 'fa').t('ADMIN_WELCOME_UI_021', '❌ Ошибка при сбросе текста. Попробуйте еще раз.'),
+            reply_markup=get_welcome_text_keyboard(db_user.language or 'fa', welcome_settings['is_enabled']),
         )
 
     await callback.answer()
@@ -396,7 +396,7 @@ async def show_preview_welcome_text(callback: types.CallbackQuery, db_user: User
 
     class TestUser:
         def __init__(self):
-            self.first_name = 'Иван'
+            self.first_name = 'علی' if (db_user.language or 'fa') == 'fa' else 'Иван'
             self.username = 'test_user'
 
     test_user = TestUser()
@@ -406,22 +406,22 @@ async def show_preview_welcome_text(callback: types.CallbackQuery, db_user: User
 
     if preview_text:
         await callback.message.edit_text(
-            get_texts(db_user.language)
+            get_texts(db_user.language or 'fa')
             .t(
                 'ADMIN_WELCOME_UI_022',
                 "👁️ Предварительный просмотр\n\nКак будет выглядеть текст для пользователя 'Иван' (@test_user):\n\n<code>{v0}</code>",
             )
             .format(v0=html.escape(preview_text)),
-            reply_markup=get_welcome_text_keyboard(db_user.language, welcome_settings['is_enabled']),
+            reply_markup=get_welcome_text_keyboard(db_user.language or 'fa', welcome_settings['is_enabled']),
             parse_mode='HTML',
         )
     else:
         await callback.message.edit_text(
-            get_texts(db_user.language).t(
+            get_texts(db_user.language or 'fa').t(
                 'ADMIN_WELCOME_UI_023',
                 '👁️ Предварительный просмотр\n\n🔴 Приветственные сообщения отключены.\nНовые пользователи не будут получать приветственный текст после регистрации.',
             ),
-            reply_markup=get_welcome_text_keyboard(db_user.language, welcome_settings['is_enabled']),
+            reply_markup=get_welcome_text_keyboard(db_user.language or 'fa', welcome_settings['is_enabled']),
             parse_mode='HTML',
         )
 

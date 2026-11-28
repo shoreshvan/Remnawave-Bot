@@ -59,6 +59,9 @@ class PrivacyPolicyService:
         if policy and policy.is_enabled and policy.content.strip():
             return policy
 
+        if lang == 'fa':
+            return None
+
         default_lang = cls._normalize_language(settings.DEFAULT_LANGUAGE)
         if lang != default_lang:
             fallback_policy = await get_privacy_policy(db, default_lang)

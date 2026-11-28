@@ -12,6 +12,15 @@ from app.localization.texts import get_texts
 from app.services.referral_reward_service import legacy_percent_for_import
 
 
+def test_referral_reward_total_keeps_exact_toman_amount():
+    from app.services.referral_reward_service import format_reward_total
+
+    money = format_reward_total(200050, 0, 'fa')
+    mixed = format_reward_total(200050, 3, 'fa')
+    assert '.5' in money and 'تومان' in money
+    assert money in mixed and '3' in mixed
+
+
 @pytest.mark.parametrize('language', ['ru', 'en', 'ua', 'zh', 'fa'])
 @pytest.mark.asyncio
 async def test_virtual_participants_preserve_escaped_names_and_count(monkeypatch, language):

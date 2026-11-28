@@ -355,7 +355,7 @@ async def test_privileged_ws_reply_writes_permission_audit_without_sensitive_pay
     async def fake_log_action(_db, **kwargs):
         audit_rows.append(kwargs)
 
-    async def fake_notify(_db, _ticket, _body):
+    async def fake_notify(_db, _ticket, _body, **kwargs):
         return None
 
     async def fake_broadcast(_db, _ticket, _event):
@@ -931,3 +931,24 @@ def test_support_error_messages_are_persian(error, expected):
     result = support_ws._map_exception('ticket.reply', error)
     assert result['message'] == expected
     assert result['code'] == ('FORBIDDEN' if isinstance(error, PermissionError) else 'VALIDATION_ERROR')
+
+
+@pytest.mark.parametrize(('error', 'expected_code'), [
+    (PermissionError('secret-ошибка'), 'FORBIDDEN'),
+    (ValueError('secret-ошибка'), 'VALIDATION_ERROR'),
+    (RuntimeError('AUTH_REQUIRED'), 'AUTH_REQUIRED'),
+    (RuntimeError('BACKPRESSURE'), 'BACKPRESSURE'),
+    (RuntimeError('CONFLICT'), 'CONFLICT'),
+])
+def test_support_unexpected_error_details_are_not_exposed(error, expected_code):
+    result = support_ws._map_exception('ticket.reply', error)
+    assert result['code'] == expected_code
+    assert 'secret' not in result['message'] and 'ошибка' not in result['message']
+    assert __import__('re').search('[\u0600-\u06ff]', result['message'])
+
+
+@pytest.mark.parametrize('code', sorted(support_ws.ERROR_CODES))
+def test_all_support_error_codes_have_persian_display_message(code):
+    result = support_ws._map_exception('ticket.reply', RuntimeError(code))
+    assert result['code'] == code
+    assert __import__('re').search('[\u0600-\u06ff]', result['message'])
