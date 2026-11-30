@@ -2475,7 +2475,9 @@ class Settings(BaseSettings):
             Отформатированная строка цены (например, "1,500 تومان")
         """
         # Используем настройку если не передано явно
-        should_round = round_kopeks if round_kopeks is not None else self.PRICE_ROUNDING_ENABLED
+        should_round = True if self.HOME_CURRENCY_CODE.upper() == 'IRT' else (
+            round_kopeks if round_kopeks is not None else self.PRICE_ROUNDING_ENABLED
+        )
 
         sign = '-' if price_kopeks < 0 else ''
         abs_minor = abs(price_kopeks)

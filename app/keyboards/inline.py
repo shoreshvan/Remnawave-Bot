@@ -10,6 +10,7 @@ from app.config import PERIOD_PRICES, settings
 from app.database.models import User
 from app.localization.loader import DEFAULT_LANGUAGE
 from app.localization.texts import get_texts
+from app.utils.formatting import format_toman_number
 from app.utils.legacy_subscription import is_legacy_subscription as _legacy_subscription
 from app.utils.miniapp_buttons import build_miniapp_or_callback_button
 from app.utils.price_display import PriceInfo, format_price_button
@@ -25,6 +26,12 @@ from app.utils.subscription_utils import (
 
 
 logger = structlog.get_logger(__name__)
+
+
+def _display_price_number(amount: int) -> str:
+    if settings.HOME_CURRENCY_CODE.upper() == 'IRT':
+        return format_toman_number(amount)
+    return str(amount // 100)
 
 
 def add_subscription_mirror_selector(
@@ -3136,11 +3143,11 @@ def get_change_devices_keyboard(
                 )
                 total_price = int(discounted_per_month * price_multiplier)
                 total_price = max(100, total_price)  # Минимум 1 рубль
-                price_text = f' (+{total_price // 100} {settings.CURRENCY_SYMBOL}{period_text})'
+                price_text = f' (+{_display_price_number(total_price)} {settings.CURRENCY_SYMBOL}{period_text})'
                 total_discount = int(discount_per_month * price_multiplier)
                 if discount_percent > 0 and total_discount > 0:
                     price_text += texts.t('KEYBOARD_DISCOUNT_SUFFIX', ' (скидка {percent}%: -{amount}{currency})').format(
-                        percent=discount_percent, amount=total_discount // 100, currency=settings.CURRENCY_SYMBOL
+                        percent=discount_percent, amount=_display_price_number(total_discount), currency=settings.CURRENCY_SYMBOL
                     )
                 action_text = ''
             else:
@@ -3298,8 +3305,8 @@ def get_manage_countries_keyboard(
                 price_text = texts.t(
                     'KEYBOARD_SERVER_PERIOD_PRICE', ' ({monthly}{currency}/мес × {days} дн. = {total}{currency})'
                 ).format(
-                    monthly=discounted_per_month // 100, days=days_left,
-                    total=total_price // 100, currency=settings.CURRENCY_SYMBOL,
+                    monthly=_display_price_number(discounted_per_month), days=days_left,
+                    total=_display_price_number(total_price), currency=settings.CURRENCY_SYMBOL,
                 )
                 logger.info(
                     '🔍 Стоимость сервера',
@@ -3310,11 +3317,11 @@ def get_manage_countries_keyboard(
                     discount_per_month=int(discount_per_month * price_multiplier) / 100,
                 )
             else:
-                price_text = f' ({total_price // 100} {settings.CURRENCY_SYMBOL})'
+                price_text = f' ({_display_price_number(total_price)} {settings.CURRENCY_SYMBOL})'
             total_discount_for_server = int(discount_per_month * price_multiplier)
             if discount_percent > 0 and total_discount_for_server > 0:
                 price_text += texts.t('KEYBOARD_DISCOUNT_SUFFIX', ' (скидка {percent}%: -{amount}{currency})').format(
-                    percent=discount_percent, amount=total_discount_for_server // 100, currency=settings.CURRENCY_SYMBOL
+                    percent=discount_percent, amount=_display_price_number(total_discount_for_server), currency=settings.CURRENCY_SYMBOL
                 )
             display_name = f'{icon} {name}{price_text}'
         else:
@@ -3324,7 +3331,7 @@ def get_manage_countries_keyboard(
 
     if total_cost > 0:
         apply_text = texts.t('KEYBOARD_APPLY_CHANGES_PRICE', '✅ Применить изменения ({price} {currency})').format(
-            price=total_cost // 100, currency=settings.CURRENCY_SYMBOL
+            price=_display_price_number(total_cost), currency=settings.CURRENCY_SYMBOL
         )
         logger.info('🔍 Общая стоимость новых серверов: ₽', total_cost=total_cost / 100)
     else:

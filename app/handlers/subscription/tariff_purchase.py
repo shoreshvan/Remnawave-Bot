@@ -5682,6 +5682,14 @@ async def confirm_instant_switch(
             subscription.is_daily_paused = False
             subscription.last_daily_charge_at = datetime.now(UTC)
 
+        elif getattr(current_tariff, 'is_daily', False) and switch_result.new_period_days > 0:
+            # The daily-to-periodic quote charges a complete period, so grant it.
+            subscription.end_date = datetime.now(UTC) + timedelta(days=switch_result.new_period_days)
+            subscription.pending_panel_expire_at = subscription.end_date
+            subscription.is_daily_paused = False
+            subscription.last_daily_charge_at = None
+            remaining_days = switch_result.new_period_days
+
         # Новый тариф дал трафик — снять «трафик кончился», иначе открытый
         # грейс удержит Telegram-only оверлей в панели.
         from app.services.tariff_switch_policy import lift_traffic_limit_after_switch

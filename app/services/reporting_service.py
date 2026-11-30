@@ -625,6 +625,8 @@ class ReportingService:
         return f'{start_date.strftime("%d.%m.%Y")} - {end_date.strftime("%d.%m.%Y")}'
 
     def _format_amount(self, amount_kopeks: int) -> str:
+        if settings.HOME_CURRENCY_CODE.upper() == 'IRT':
+            return settings.format_price(amount_kopeks or 0)
         rubles = (amount_kopeks or 0) / 100
         return f'{rubles:,.2f} ₽'.replace(',', ' ')
 

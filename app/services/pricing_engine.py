@@ -279,6 +279,10 @@ class PricingEngine:
             if days > 0 and isinstance(price, int) and not isinstance(price, bool) and price >= 0:
                 configured.append((days, price))
         if not configured:
+            if getattr(tariff, 'custom_days_enabled', False):
+                daily_price = getattr(tariff, 'price_per_day_kopeks', None)
+                if isinstance(daily_price, int) and not isinstance(daily_price, bool) and daily_price > 0:
+                    return daily_price, 1
             raise TariffSwitchPricingUnavailableError('Tariff pricing is unavailable')
         days, price = min(configured)
         return price, days

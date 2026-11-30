@@ -4688,7 +4688,7 @@ function yp() {
         data && h("section", {className:"hg-receipt"},
           h("div", {className:"hg-amount-row"},
             h("div", null, h("p", {className:"hg-small"}, "مبلغ فاکتور"),
-              h("div", {className:"hg-amount"}, new Intl.NumberFormat("fa-IR").format(Number(data.amount_toman)), " ", h("span", null, "تومان"))),
+              h("div", {className:"hg-amount"}, new Intl.NumberFormat("fa-IR", {maximumFractionDigits: 0}).format(Math.ceil(Number(data.amount_toman) - 0.5)), " ", h("span", null, "تومان"))),
             data.transaction && h("button", {onClick:copy, className:"hg-track hg-copy", type:"button", "aria-label":"کپی شناسه تراکنش"},
               h("span", {className:"hg-small"}, copied ? "کپی شد" : "شناسهٔ تراکنش ربات"),
               h("strong", {dir:"ltr", className:"mono"}, data.transaction))),

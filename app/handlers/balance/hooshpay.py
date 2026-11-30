@@ -13,7 +13,7 @@ from app.database.models import User
 from app.keyboards.inline import get_back_keyboard
 from app.keyboards.topup_amounts import get_topup_amount_keyboard
 from app.localization.texts import get_texts
-from app.utils.formatting import format_toman_number
+from app.utils.formatting import format_exact_toman_number, format_toman_number
 from app.services.payment_service import PaymentService
 from app.states import BalanceStates
 from app.utils.decorators import error_handler
@@ -82,7 +82,7 @@ async def _create_hooshpay_payment_and_respond(
     # The buyer must pay payable_amount (invoice + fee + the unique-amount cents);
     # fall back to the requested amount if the provider did not return it.
     payable_kopeks = result.get('payable_amount_kopeks') or amount_kopeks
-    payable_toman = format_toman_number(payable_kopeks)
+    payable_toman = format_exact_toman_number(payable_kopeks)
 
     pay_button_text = texts.t('PAY_BUTTON', '\U0001f4b3 Оплатить {amount} تومان').format(
         amount=payable_toman,

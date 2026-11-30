@@ -706,7 +706,12 @@ class PromoCodeService:
             else:
                 await add_user_balance(db, user, promocode.balance_bonus_kopeks, texts.t('PROMOCODE_BALANCE_LEDGER', 'Бонус по промокоду {code}').format(code=promocode.code))
 
-            balance_bonus_rubles = promocode.balance_bonus_kopeks / 100
+            if texts.language == 'fa':
+                from app.utils.formatting import format_toman_number
+
+                balance_bonus_rubles = format_toman_number(promocode.balance_bonus_kopeks)
+            else:
+                balance_bonus_rubles = promocode.balance_bonus_kopeks / 100
             effects.append(texts.t('PROMOCODE_EFFECT_BALANCE_ADDED', '💰 Баланс пополнен на {amount}₽').format(amount=balance_bonus_rubles))
 
         if promocode.type == PromoCodeType.TRIAL_SUBSCRIPTION.value:

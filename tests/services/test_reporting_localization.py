@@ -54,9 +54,9 @@ async def test_report_keeps_money_counts_conversion_and_name_escaping(wired_repo
     text = await service.send_report(period, report_date=date(2030, 1, 8), language=language)
     texts = get_texts(language)
     assert texts.t('ADMIN_REPORT_UI_009').format(value1=1, value2=100 / 3) in text
-    assert texts.t('ADMIN_REPORT_UI_016').format(value1=4, value2='987.65 ₽') in text
-    assert texts.t('ADMIN_REPORT_UI_017').format(value1=5, value2='1 234.56 ₽') in text
-    assert texts.t('ADMIN_REPORT_UI_011').format(value1='1 234.56 ₽') in text
+    assert texts.t('ADMIN_REPORT_UI_016').format(value1=4, value2=settings.format_price(98765)) in text
+    assert texts.t('ADMIN_REPORT_UI_017').format(value1=5, value2=settings.format_price(123456)) in text
+    assert texts.t('ADMIN_REPORT_UI_011').format(value1=settings.format_price(123456)) in text
     assert texts.t('ADMIN_REPORT_UI_031').format(value1=1, value2='&lt;name&gt;&amp;', value3=11) in text
     assert '<name>' not in text
     assert '&amp;lt;' not in text

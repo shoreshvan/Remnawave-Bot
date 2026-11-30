@@ -39,6 +39,15 @@ def test_null_shorter_period_does_not_override_configured_price():
     assert result.new_period_days == 30
 
 
+def test_custom_days_tariff_has_daily_rate_without_fixed_period():
+    custom = tariff({})
+    custom.custom_days_enabled = True
+    custom.price_per_day_kopeks = 500
+    assert pricing_engine.get_tariff_daily_rate_fraction(custom) == (500, 1)
+    result = pricing_engine.calculate_tariff_switch_cost(tariff({'30': 3000}), custom, 10)
+    assert result.upgrade_cost == 4000
+
+
 def test_miniapp_wrapper_returns_client_error():
     from fastapi import HTTPException
 

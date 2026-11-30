@@ -13,7 +13,7 @@ from app.database.models import User
 from app.keyboards.inline import get_back_keyboard
 from app.keyboards.topup_amounts import get_topup_amount_keyboard
 from app.localization.texts import get_texts
-from app.utils.formatting import format_toman_number
+from app.utils.formatting import format_exact_toman_number, format_toman_number
 from app.services.payment_service import PaymentService
 from app.states import BalanceStates
 from app.utils.decorators import error_handler
@@ -84,7 +84,7 @@ async def _create_atlaspay_payment_and_respond(
     payment_url = result['payment_url']
     # Show the PROVIDER total (base + unique delta), never the base amount.
     total_kopeks = result.get('total_amount_kopeks') or amount_kopeks
-    total_toman = format_toman_number(total_kopeks)
+    total_toman = format_exact_toman_number(total_kopeks)
     # Never show the sequential provider order id — trackingCode only.
     tracking = result.get('tracking_code') or result['order_id']
 

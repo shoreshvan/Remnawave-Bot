@@ -20,7 +20,7 @@ def test_retry_limits_have_correct_currency(persian, monkeypatch, currency, mini
     assert currency in text
     assert 'روبل' not in text and '₽' not in text and '{' not in text
     if minimum == 5055:
-        assert f'50.55 {currency}' in text and f'100 {currency}' in text
+        assert f'51 {currency}' in text and f'100 {currency}' in text
         assert '51' in text
     else:
         assert 'مبلغ مجازی' in text

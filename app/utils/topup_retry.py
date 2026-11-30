@@ -17,8 +17,14 @@ def format_topup_amount_retry(language: str, minimum: int, maximum: int, *, too_
     texts = get_texts(language)
     lower = max(minimum, MIN_MANUAL_TOPUP_RUBLES * 100)
     upper = min(maximum, MAX_MANUAL_TOPUP_RUBLES * 100)
-    values = {'minimum': _rubles(lower), 'maximum': _rubles(upper), 'currency': settings.CURRENCY_SYMBOL}
-    if lower > upper:
+    if texts.language == 'fa' and settings.HOME_CURRENCY_CODE.upper() == 'IRT':
+        # Users enter whole tomans: round the limits inward, not to nearest.
+        values = {'minimum': str((lower + 99) // 100), 'maximum': str(upper // 100), 'currency': settings.CURRENCY_SYMBOL}
+        no_valid_range = (lower + 99) // 100 > upper // 100
+    else:
+        values = {'minimum': _rubles(lower), 'maximum': _rubles(upper), 'currency': settings.CURRENCY_SYMBOL}
+        no_valid_range = lower > upper
+    if no_valid_range:
         return texts.t(
             'TOPUP_RETRY_NO_RANGE_CURRENCY' if texts.language == 'fa' else 'TOPUP_RETRY_NO_RANGE',
             '❌ У этого способа нет допустимой суммы для ручного ввода '

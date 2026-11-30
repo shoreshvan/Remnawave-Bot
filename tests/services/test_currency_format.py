@@ -18,7 +18,7 @@ class TestFormatPriceToman:
 
     def test_thousands_separator(self) -> None:
         assert settings.format_price(150000, round_kopeks=False) == '1,500 تومان'
-        assert settings.format_price(123456789, round_kopeks=False) == '1,234,567.89 تومان'
+        assert settings.format_price(123456789, round_kopeks=False) == '1,234,568 تومان'
 
     def test_zero(self) -> None:
         assert settings.format_price(0, round_kopeks=False) == '0 تومان'
@@ -27,8 +27,8 @@ class TestFormatPriceToman:
         assert settings.format_price(-25000, round_kopeks=False) == '-250 تومان'
 
     def test_trailing_zero_minor_trimmed(self) -> None:
-        assert settings.format_price(15050, round_kopeks=False) == '150.5 تومان'
-        assert settings.format_price(15055, round_kopeks=False) == '150.55 تومان'
+        assert settings.format_price(15050, round_kopeks=False) == '150 تومان'
+        assert settings.format_price(15055, round_kopeks=False) == '151 تومان'
 
     def test_rounding_down_at_half(self) -> None:
         # ≤0.50 — вниз
@@ -71,6 +71,13 @@ class TestHomeCurrencyDefaults:
 
 
 class TestTextsDelegatesToSettings:
+    def test_toman_helpers_round_for_display_but_preserve_exact_transfer(self) -> None:
+        from app.utils.formatting import format_exact_toman_number, format_toman_number
+
+        assert format_toman_number(123455) == '1٬235'
+        assert format_toman_number(123450) == '1٬234'
+        assert format_exact_toman_number(123455) == '1٬234.55'
+
     def test_texts_format_price_matches_settings(self) -> None:
         from app.localization.texts import get_texts
 
@@ -87,4 +94,4 @@ class TestTextsDelegatesToSettings:
         from app.keyboards.topup_amounts import format_quick_amount
 
         assert format_quick_amount(150000) == '1,500 تومان'
-        assert format_quick_amount(150050) == '1,500.5 تومان'
+        assert format_quick_amount(150050) == '1,500 تومان'

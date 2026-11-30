@@ -37,13 +37,20 @@ def format_price_kopeks(kopeks: int, compact: bool = False) -> str:
 
 
 def format_toman_number(minor_units: int) -> str:
-    """Format hundredths of a toman without a currency suffix or rounding."""
+    """Format hundredths of a toman as a whole number without a currency suffix."""
+    sign = '-' if minor_units < 0 else ''
+    whole, fraction = divmod(abs(minor_units), 100)
+    if fraction > 50:
+        whole += 1
+    return sign + f'{whole:,}'.replace(',', '٬')
+
+
+def format_exact_toman_number(minor_units: int) -> str:
+    """Preserve the exact amount when a provider requires an exact transfer."""
     sign = '-' if minor_units < 0 else ''
     whole, fraction = divmod(abs(minor_units), 100)
     number = f'{whole:,}'.replace(',', '٬')
-    if fraction:
-        number += '.' + f'{fraction:02d}'.rstrip('0')
-    return sign + number
+    return sign + number + ('.' + f'{fraction:02d}'.rstrip('0') if fraction else '')
 
 
 def format_period(days: int, language: str = 'ru') -> str:
