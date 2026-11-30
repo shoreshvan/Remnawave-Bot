@@ -99,7 +99,7 @@ async def start_subscription_revoke(
         await callback.answer()
         return
 
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     if not settings.is_subscription_revoke_enabled():
         await callback.answer(
@@ -144,7 +144,7 @@ async def start_subscription_revoke(
                 'Продолжить?'
             ),
         ),
-        reply_markup=_build_revoke_confirm_keyboard(db_user.language, multi_tariff=False),
+        reply_markup=_build_revoke_confirm_keyboard(db_user.language or 'fa', multi_tariff=False),
         parse_mode='HTML',
     )
 
@@ -161,7 +161,7 @@ async def confirm_subscription_revoke(
         await callback.answer()
         return
 
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     if not settings.is_subscription_revoke_enabled():
         await callback.answer(
@@ -275,7 +275,7 @@ async def confirm_subscription_revoke(
     )
     await callback.message.edit_text(
         success_text,
-        reply_markup=_build_revoke_success_keyboard(db_user.language, multi_tariff=is_multi),
+        reply_markup=_build_revoke_success_keyboard(db_user.language or 'fa', multi_tariff=is_multi),
         parse_mode='HTML',
     )
 
@@ -297,7 +297,7 @@ async def start_multi_revoke(
         await callback.answer()
         return
 
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     if not settings.is_subscription_revoke_enabled():
         await callback.answer(
@@ -371,6 +371,6 @@ async def start_multi_revoke(
                 'Продолжить?'
             ),
         ),
-        reply_markup=_build_revoke_confirm_keyboard(db_user.language, multi_tariff=True),
+        reply_markup=_build_revoke_confirm_keyboard(db_user.language or 'fa', multi_tariff=True),
         parse_mode='HTML',
     )

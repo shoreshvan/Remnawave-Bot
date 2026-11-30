@@ -51,6 +51,14 @@ def test_cabinet_nowpayments_invoice_description(persian, monkeypatch):
     assert rendered == 'سرویس آزمایشی | شارژ موجودی'
 
 
+def test_default_service_name_is_persian_and_custom_name_is_preserved(persian, monkeypatch):
+    monkeypatch.setattr(settings, 'PAYMENT_SERVICE_NAME', type(settings).model_fields['PAYMENT_SERVICE_NAME'].default)
+    assert settings.get_payment_service_name('fa') == 'سرویس اینترنتی'
+    assert 'Интернет-сервис' not in settings.get_balance_payment_description(200050, language='fa')
+    monkeypatch.setattr(settings, 'PAYMENT_SERVICE_NAME', 'نام دلخواه')
+    assert settings.get_payment_service_name('fa') == 'نام دلخواه'
+
+
 @pytest.mark.parametrize('provider', ['atlaspay', 'hooshpay', 'nowpayments', 'tonpays'])
 def test_invoice_and_credit_description_expressions(persian, provider):
     path = Path(__file__).resolve().parents[2] / 'app' / 'services' / 'payment' / f'{provider}.py'

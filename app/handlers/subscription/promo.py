@@ -46,7 +46,7 @@ async def _build_promo_group_discount_text(
         return ''
 
     if texts is None:
-        texts = get_texts(db_user.language)
+        texts = get_texts(db_user.language or 'fa')
 
     service_lines: list[str] = []
 
@@ -77,7 +77,7 @@ async def _build_promo_group_discount_text(
         if percent <= 0:
             continue
 
-        period_display = format_period_description(period_days, db_user.language)
+        period_display = format_period_description(period_days, db_user.language or 'fa')
         period_lines.append(
             texts.PROMO_GROUP_PERIOD_DISCOUNT_ITEM.format(
                 period=period_display,
@@ -108,7 +108,7 @@ async def claim_discount_offer(
     db_user: User,
     db: AsyncSession,
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     try:
         offer_id = int(callback.data.split('_')[-1])
@@ -300,7 +300,7 @@ async def claim_discount_offer(
         else:
             raw_amount = extra_data.get('amount') or extra_data.get('discount_amount')
             if isinstance(raw_amount, (int, float)):
-                amount_text = settings.format_price(int(raw_amount))
+                amount_text = settings.format_price(int(raw_amount), round_kopeks=False)
             elif isinstance(raw_amount, str) and raw_amount.strip():
                 amount_text = raw_amount.strip()
 
@@ -312,7 +312,7 @@ async def claim_discount_offer(
                 except (TypeError, ValueError):
                     continue
                 if amount_value > 0:
-                    amount_text = settings.format_price(amount_value)
+                    amount_text = settings.format_price(amount_value, round_kopeks=False)
                     break
 
         for key, value in extra_data.items():
@@ -330,7 +330,7 @@ async def claim_discount_offer(
         except (TypeError, ValueError):
             bonus_amount = 0
         if bonus_amount > 0:
-            amount_text = settings.format_price(bonus_amount)
+            amount_text = settings.format_price(bonus_amount, round_kopeks=False)
 
     if amount_text:
         format_values.setdefault('amount', amount_text)

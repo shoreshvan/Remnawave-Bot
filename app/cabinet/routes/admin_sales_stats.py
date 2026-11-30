@@ -36,7 +36,7 @@ from ..dependencies import get_cabinet_db, require_permission
 
 logger = structlog.get_logger(__name__)
 
-router = APIRouter(prefix='/admin/stats/sales', tags=['Cabinet Admin Sales Stats'])
+router = APIRouter(prefix='/admin/stats/sales', tags=['آمار فروش ادمین'])
 
 
 # ============ Helpers ============
@@ -48,6 +48,7 @@ def _parse_period(
     days: int | None,
     start_date: str | None,
     end_date: str | None,
+    language: str = 'fa',
 ) -> tuple[datetime, datetime]:
     """Parse period from preset days or custom date range."""
     now = datetime.now(UTC)
@@ -57,14 +58,14 @@ def _parse_period(
         except ValueError:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail='Invalid start_date format',
+                detail=get_texts(language).t('CABINET_ADMIN_SALES_STATS_INVALID_START', 'Invalid start date format'),
             )
         try:
             end = datetime.fromisoformat(end_date)
         except ValueError:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail='Invalid end_date format',
+                detail=get_texts(language).t('CABINET_ADMIN_SALES_STATS_INVALID_END', 'Invalid end date format'),
             )
         # Даты без зоны — календарные дни settings.TIMEZONE: с начала первого до конца
         # последнего. Даты с зоной — точные моменты, как их прислал кабинет (#3136).
@@ -77,12 +78,14 @@ def _parse_period(
         if start > end:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail='start_date must be before end_date',
+                detail=get_texts(language).t('CABINET_ADMIN_SALES_STATS_INVALID_RANGE', 'Start date must be before end date'),
             )
         if (end - start).days > MAX_PERIOD_DAYS:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f'Date range cannot exceed {MAX_PERIOD_DAYS} days',
+                detail=get_texts(language).t(
+                    'CABINET_ADMIN_SALES_STATS_RANGE_TOO_LONG', 'Date range cannot exceed {days} days'
+                ).format(days=MAX_PERIOD_DAYS),
             )
         return start, end
     if days is not None and days > 0:
@@ -97,7 +100,7 @@ def _parse_period(
 
 
 class SalesSummary(BaseModel):
-    """Summary stats for the top cards."""
+    """آمار خلاصه برای کارت‌های فروش."""
 
     total_revenue_kopeks: int
     manual_topup_kopeks: int
@@ -114,29 +117,30 @@ class SalesSummary(BaseModel):
 # ============ Summary Endpoint ============
 
 
-@router.get('/summary', response_model=SalesSummary)
+@router.get('/summary', response_model=SalesSummary, summary='خلاصه آمار فروش',
+            description='نمایش درآمد، اشتراک‌ها و تمدیدها در بازه انتخاب‌شده.')
 async def get_sales_summary(
     days: int | None = Query(
         default=30,
-        description=get_texts().t(
+        description=get_texts('fa').t(
             'CABINET_ADMIN_SALES_STATS_PARAM_DAYS', 'Preset period in days (7, 30, 90, 0=all)'
         ),
     ),
     start_date: str | None = Query(
         default=None,
-        description=get_texts().t('CABINET_ADMIN_SALES_STATS_PARAM_START_DATE', 'Custom start date ISO format'),
+        description=get_texts('fa').t('CABINET_ADMIN_SALES_STATS_PARAM_START_DATE', 'Custom start date ISO format'),
     ),
     end_date: str | None = Query(
         default=None,
-        description=get_texts().t('CABINET_ADMIN_SALES_STATS_PARAM_END_DATE', 'Custom end date ISO format'),
+        description=get_texts('fa').t('CABINET_ADMIN_SALES_STATS_PARAM_END_DATE', 'Custom end date ISO format'),
     ),
     admin: User = Depends(require_permission('sales_stats:read')),
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> SalesSummary:
     """Get summary statistics for sales dashboard cards."""
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     try:
-        period_start, period_end = _parse_period(days, start_date, end_date)
+        period_start, period_end = _parse_period(days, start_date, end_date, admin.language or 'fa')
 
         # Total revenue (deposits + direct subscription payments with real payment methods)
         revenue_result = await db.execute(
@@ -388,7 +392,8 @@ class TrialsStatsResponse(BaseModel):
 # ============ Trials Endpoint ============
 
 
-@router.get('/trials', response_model=TrialsStatsResponse)
+@router.get('/trials', response_model=TrialsStatsResponse, summary='آمار اشتراک‌های آزمایشی',
+            description='نمایش آمار ثبت‌نام و اشتراک آزمایشی.')
 async def get_trials_stats(
     days: int | None = Query(default=30),
     start_date: str | None = Query(default=None),
@@ -397,9 +402,9 @@ async def get_trials_stats(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> TrialsStatsResponse:
     """Get trial registration statistics with provider breakdown."""
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     try:
-        period_start, period_end = _parse_period(days, start_date, end_date)
+        period_start, period_end = _parse_period(days, start_date, end_date, admin.language or 'fa')
 
         total_result = await db.execute(
             select(func.count(Subscription.id)).where(
@@ -599,7 +604,8 @@ class SalesStatsResponse(BaseModel):
 # ============ Sales Endpoint ============
 
 
-@router.get('/subscriptions', response_model=SalesStatsResponse)
+@router.get('/subscriptions', response_model=SalesStatsResponse, summary='آمار فروش اشتراک',
+            description='نمایش فروش اشتراک به تفکیک تعرفه و دوره.')
 async def get_sales_stats(
     days: int | None = Query(default=30),
     start_date: str | None = Query(default=None),
@@ -608,9 +614,9 @@ async def get_sales_stats(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> SalesStatsResponse:
     """Get subscription sales statistics."""
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     try:
-        period_start, period_end = _parse_period(days, start_date, end_date)
+        period_start, period_end = _parse_period(days, start_date, end_date, admin.language or 'fa')
 
         base_filter = and_(
             Subscription.is_trial == False,
@@ -657,7 +663,7 @@ async def get_sales_stats(
         by_tariff = []
         top_tariff_name = '-'
         for i, row in enumerate(by_tariff_query):
-            name = row.tariff_name or 'Unknown'
+            name = row.tariff_name or texts.t('CABINET_ADMIN_SALES_STATS_UNKNOWN_TARIFF', 'Unknown')
             by_tariff.append(
                 SalesByTariffItem(
                     tariff_id=row.tariff_id or 0,
@@ -713,7 +719,7 @@ async def get_sales_stats(
         ]
 
         # Daily sales grouped by tariff
-        tariff_name_col = func.coalesce(Tariff.name, 'Unknown')
+        tariff_name_col = Tariff.name
         daily_by_tariff_query = await db.execute(
             select(
                 local_date_expr(Subscription.created_at, db).label('date'),
@@ -728,7 +734,7 @@ async def get_sales_stats(
         daily_by_tariff = [
             DailyTariffSalesItem(
                 date=row.date.isoformat() if hasattr(row.date, 'isoformat') else str(row.date),
-                tariff_name=row.tariff_name,
+                tariff_name=row.tariff_name or texts.t('CABINET_ADMIN_SALES_STATS_UNKNOWN_TARIFF', 'Unknown'),
                 count=row.count,
             )
             for row in daily_by_tariff_query
@@ -787,7 +793,8 @@ class RenewalsStatsResponse(BaseModel):
 # ============ Renewals Endpoint ============
 
 
-@router.get('/renewals', response_model=RenewalsStatsResponse)
+@router.get('/renewals', response_model=RenewalsStatsResponse, summary='آمار تمدید اشتراک',
+            description='نمایش آمار تمدید و مقایسه با دوره قبل.')
 async def get_renewals_stats(
     days: int | None = Query(default=30),
     start_date: str | None = Query(default=None),
@@ -796,9 +803,9 @@ async def get_renewals_stats(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> RenewalsStatsResponse:
     """Get renewal statistics with period comparison."""
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     try:
-        period_start, period_end = _parse_period(days, start_date, end_date)
+        period_start, period_end = _parse_period(days, start_date, end_date, admin.language or 'fa')
         is_all_time = days is not None and days == 0
 
         # Renewals must NOT include traffic/device top-ups (they share the
@@ -1015,7 +1022,8 @@ class AddonsStatsResponse(BaseModel):
 # ============ Add-ons Endpoint ============
 
 
-@router.get('/addons', response_model=AddonsStatsResponse)
+@router.get('/addons', response_model=AddonsStatsResponse, summary='آمار خرید افزودنی‌ها',
+            description='نمایش آمار خرید ترافیک و دستگاه اضافه.')
 async def get_addons_stats(
     days: int | None = Query(default=30),
     start_date: str | None = Query(default=None),
@@ -1024,9 +1032,9 @@ async def get_addons_stats(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> AddonsStatsResponse:
     """Get add-on purchase statistics."""
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     try:
-        period_start, period_end = _parse_period(days, start_date, end_date)
+        period_start, period_end = _parse_period(days, start_date, end_date, admin.language or 'fa')
 
         base_filter = and_(
             TrafficPurchase.created_at >= period_start,
@@ -1172,7 +1180,8 @@ class DepositsStatsResponse(BaseModel):
 # ============ Deposits Endpoint ============
 
 
-@router.get('/deposits', response_model=DepositsStatsResponse)
+@router.get('/deposits', response_model=DepositsStatsResponse, summary='آمار واریزها',
+            description='نمایش آمار واریز به تفکیک روش پرداخت.')
 async def get_deposits_stats(
     days: int | None = Query(default=30),
     start_date: str | None = Query(default=None),
@@ -1181,9 +1190,9 @@ async def get_deposits_stats(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> DepositsStatsResponse:
     """Get deposit statistics with payment method breakdown."""
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     try:
-        period_start, period_end = _parse_period(days, start_date, end_date)
+        period_start, period_end = _parse_period(days, start_date, end_date, admin.language or 'fa')
 
         methods_with_manual = [*REAL_PAYMENT_METHODS, PaymentMethod.MANUAL.value]
         base_filter = and_(
@@ -1300,7 +1309,8 @@ class PaymentHealthResponse(BaseModel):
 # ============ Payment Health Endpoint ============
 
 
-@router.get('/payment-health', response_model=PaymentHealthResponse)
+@router.get('/payment-health', response_model=PaymentHealthResponse, summary='وضعیت پرداخت‌ها',
+            description='نمایش نرخ موفقیت درگاه‌ها و تعداد خریدهای ناموفق.')
 async def get_payment_health(
     days: int | None = Query(default=30),
     start_date: str | None = Query(default=None),
@@ -1315,9 +1325,9 @@ async def get_payment_health(
     (REFUND with no payment_method) — a signal of how often purchases error out,
     NOT money returned to customers.
     """
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     try:
-        period_start, period_end = _parse_period(days, start_date, end_date)
+        period_start, period_end = _parse_period(days, start_date, end_date, admin.language or 'fa')
 
         gateways = await get_gateway_success_rates(db, period_start, period_end)
         total_attempts = sum(g['total'] for g in gateways)

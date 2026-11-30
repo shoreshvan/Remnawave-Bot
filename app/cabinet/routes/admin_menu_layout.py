@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.models import User
+from app.localization.texts import get_texts
 from app.utils.button_styles_cache import (
     ALLOWED_STYLE_VALUES,
     BOT_LOCALES,
@@ -230,12 +231,13 @@ def _split_update(
     return layout_data, button_styles_updates
 
 
-def _validate_update_payload(rows: list[RowConfig]) -> None:
+def _validate_update_payload(rows: list[RowConfig], language: str = 'fa') -> None:
     """Validate the full update payload. Raises HTTPException on failure."""
+    texts = get_texts(language or 'fa')
     if len(rows) > MAX_ROWS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f'Too many rows: {len(rows)}. Maximum allowed: {MAX_ROWS}.',
+            detail=texts.t('ADMIN_MENU_LAYOUT_TOO_MANY_ROWS', 'Too many rows: {count}. Maximum allowed: {maximum}.').format(count=len(rows), maximum=MAX_ROWS),
         )
 
     # Check for duplicate button IDs across all rows
@@ -245,7 +247,7 @@ def _validate_update_payload(rows: list[RowConfig]) -> None:
             if btn.id in seen_ids:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f'Duplicate button ID: "{btn.id}". Each button can only appear once.',
+                    detail=texts.t('ADMIN_MENU_LAYOUT_DUPLICATE', 'Duplicate button ID: "{button}". Each button can only appear once.').format(button=btn.id),
                 )
             seen_ids.add(btn.id)
 
@@ -253,7 +255,7 @@ def _validate_update_payload(rows: list[RowConfig]) -> None:
         if len(row.buttons) > MAX_BUTTONS_PER_ROW:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f'Row "{row.id}" has {len(row.buttons)} buttons. Maximum per row: {MAX_BUTTONS_PER_ROW}.',
+                detail=texts.t('ADMIN_MENU_LAYOUT_TOO_MANY_BUTTONS', 'Row "{row}" has {count} buttons. Maximum per row: {maximum}.').format(row=row.id, count=len(row.buttons), maximum=MAX_BUTTONS_PER_ROW),
             )
 
         for btn in row.buttons:
@@ -261,13 +263,13 @@ def _validate_update_payload(rows: list[RowConfig]) -> None:
             if btn.type == 'builtin' and btn.id not in BUILTIN_SECTIONS:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f'Unknown built-in section: "{btn.id}".',
+                    detail=texts.t('ADMIN_MENU_LAYOUT_UNKNOWN_SECTION', 'Unknown built-in section: "{button}".').format(button=btn.id),
                 )
 
             if btn.type == 'custom' and not btn.id.startswith('custom_'):
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f'Custom button id must start with "custom_": "{btn.id}".',
+                    detail=texts.t('ADMIN_MENU_LAYOUT_CUSTOM_ID', 'Custom button ID must start with "custom_": "{button}".').format(button=btn.id),
                 )
 
             # Validate URL for custom buttons
@@ -275,12 +277,12 @@ def _validate_update_payload(rows: list[RowConfig]) -> None:
                 if not btn.url or not URL_PATTERN.match(btn.url):
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=f'Custom button "{btn.id}" must have a URL starting with http://, https://, or tg://.',
+                        detail=texts.t('ADMIN_MENU_LAYOUT_URL', 'Custom button "{button}" needs a URL starting with http://, https://, or tg://.').format(button=btn.id),
                     )
                 if btn.open_in == 'webapp' and not btn.url.startswith('https://'):
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=f'Custom button "{btn.id}" with webapp mode requires an https:// URL.',
+                        detail=texts.t('ADMIN_MENU_LAYOUT_WEBAPP_URL', 'Custom button "{button}" in webapp mode requires an https:// URL.').format(button=btn.id),
                     )
 
             # Validate style
@@ -288,8 +290,7 @@ def _validate_update_payload(rows: list[RowConfig]) -> None:
             if btn.style not in all_allowed:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f'Invalid style "{btn.style}" for button "{btn.id}". '
-                    f'Allowed: {", ".join(sorted(all_allowed))}.',
+                    detail=texts.t('ADMIN_MENU_LAYOUT_STYLE', 'Invalid style "{style}" for button "{button}". Allowed: {allowed}.').format(style=btn.style, button=btn.id, allowed=', '.join(sorted(all_allowed))),
                 )
 
             # Validate labels
@@ -297,19 +298,17 @@ def _validate_update_payload(rows: list[RowConfig]) -> None:
                 if locale_key not in BOT_LOCALES:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=f'Invalid locale "{locale_key}" for button "{btn.id}". '
-                        f'Allowed: {", ".join(BOT_LOCALES)}.',
+                        detail=texts.t('ADMIN_MENU_LAYOUT_LOCALE', 'Invalid language "{locale}" for button "{button}". Allowed: {allowed}.').format(locale=locale_key, button=btn.id, allowed=', '.join(BOT_LOCALES)),
                     )
                 if not isinstance(label_val, str):
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=f'Label value for locale "{locale_key}" must be a string.',
+                        detail=texts.t('ADMIN_MENU_LAYOUT_LABEL_TYPE', 'Label for language "{locale}" must be a string.').format(locale=locale_key),
                     )
                 if len(label_val.strip()) > MAX_LABEL_LENGTH:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=f'Label for locale "{locale_key}" on button "{btn.id}" '
-                        f'exceeds {MAX_LABEL_LENGTH} characters.',
+                        detail=texts.t('ADMIN_MENU_LAYOUT_LABEL_LENGTH', 'Label for language "{locale}" on button "{button}" exceeds {maximum} characters.').format(locale=locale_key, button=btn.id, maximum=MAX_LABEL_LENGTH),
                     )
 
 
@@ -333,7 +332,7 @@ async def update_menu_layout(
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Save full menu layout config. Splits into layout + button styles. Admin only."""
-    _validate_update_payload(payload.rows)
+    _validate_update_payload(payload.rows, getattr(admin, 'language', None) or 'fa')
 
     layout_data, button_styles_updates = _split_update(payload.rows)
 

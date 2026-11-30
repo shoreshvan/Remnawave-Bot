@@ -23,7 +23,7 @@ from ..schemas.media import TELEGRAM_FILE_ID_PATTERN
 
 logger = structlog.get_logger(__name__)
 
-router = APIRouter(prefix='/media', tags=['Cabinet Media'])
+router = APIRouter(prefix='/media', tags=['فایل‌های تیکت'])
 
 ALLOWED_MEDIA_TYPES = {'photo', 'video', 'document'}
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10MB
@@ -133,7 +133,7 @@ def _verify_media_token(file_id: str, token: str) -> bool:
 
 
 class MediaUploadResponse(BaseModel):
-    """Response after successful media upload."""
+    """نتیجه بارگذاری فایل تیکت."""
 
     media_type: str
     file_id: str
@@ -141,7 +141,7 @@ class MediaUploadResponse(BaseModel):
     media_url: str
 
 
-def _resolve_target_chat_id() -> int:
+def _resolve_target_chat_id(language: str = 'fa') -> int:
     """Get chat ID for uploading files (notification channel or first admin)."""
     chat_id = settings.get_admin_notifications_chat_id()
     if chat_id is not None:
@@ -153,7 +153,7 @@ def _resolve_target_chat_id() -> int:
 
     raise HTTPException(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        detail='No chat configured for file uploads',
+        detail=get_texts(language).t('CABINET_MEDIA_NO_CHAT_CONFIGURED', 'No chat configured for file uploads'),
     )
 
 
@@ -164,22 +164,26 @@ def _build_media_url(request: Request, file_id: str) -> str:
     return f'{base}{sep}token={make_media_token(file_id)}'
 
 
-@router.post('/upload', response_model=MediaUploadResponse, status_code=status.HTTP_201_CREATED)
+@router.post('/upload', response_model=MediaUploadResponse, status_code=status.HTTP_201_CREATED,
+             summary='بارگذاری فایل تیکت', description='بارگذاری فایل برای استفاده در پیام‌های تیکت.')
 async def upload_media(
     request: Request,
     user: User = Depends(get_current_cabinet_user),
     file: UploadFile = File(...),
-    media_type: str = Form('photo', description='File type: photo, video, or document'),
+    media_type: str = Form('photo', description='نوع فایل: عکس، ویدیو یا سند'),
 ):
     """
     Upload media file for use in ticket messages.
     Returns file_id that can be used when creating ticket or adding message.
     """
     media_type_normalized = (media_type or '').strip().lower()
+    texts = get_texts(getattr(user, 'language', None) or 'fa')
     if media_type_normalized not in ALLOWED_MEDIA_TYPES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f'Unsupported media type. Allowed: {", ".join(ALLOWED_MEDIA_TYPES)}',
+            detail=texts.t('CABINET_MEDIA_UNSUPPORTED_TYPE', 'Unsupported media type. Allowed: {allowed}').format(
+                allowed=', '.join(sorted(ALLOWED_MEDIA_TYPES))
+            ),
         )
 
     # Read and validate file
@@ -187,13 +191,15 @@ async def upload_media(
     if not file_bytes:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='File is empty',
+            detail=texts.t('CABINET_MEDIA_FILE_EMPTY', 'File is empty'),
         )
 
     if len(file_bytes) > MAX_FILE_SIZE:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f'File too large. Maximum size: {MAX_FILE_SIZE // 1024 // 1024}MB',
+            detail=texts.t('CABINET_MEDIA_FILE_TOO_LARGE', 'File too large. Maximum size: {size} MB').format(
+                size=MAX_FILE_SIZE // 1024 // 1024
+            ),
         )
 
     # Validate content type for photos
@@ -202,7 +208,7 @@ async def upload_media(
         if file.content_type and file.content_type not in allowed_image_types:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail='Invalid image type. Allowed: JPEG, PNG, GIF, WebP',
+                detail=texts.t('CABINET_MEDIA_INVALID_IMAGE_TYPE', 'Invalid image type. Allowed: JPEG, PNG, GIF, WebP'),
             )
 
     # Reject active/scriptable content for ALL upload types (defense in depth).
@@ -213,10 +219,10 @@ async def upload_media(
     if declared_type in _BLOCKED_UPLOAD_CONTENT_TYPES or filename_lower.endswith(_BLOCKED_UPLOAD_EXTENSIONS):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='This file type is not allowed',
+            detail=texts.t('CABINET_MEDIA_FILE_TYPE_NOT_ALLOWED', 'This file type is not allowed'),
         )
 
-    target_chat_id = _resolve_target_chat_id()
+    target_chat_id = _resolve_target_chat_id(getattr(user, 'language', None) or 'fa')
     # Staging uses the notification destination too: General may be closed.
     # Never carry a group's topic over to the private-admin fallback.
     target_topic_id = (
@@ -282,16 +288,17 @@ async def upload_media(
         logger.error('Failed to upload media for user', telegram_id=user.telegram_id, error=error)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail='Failed to upload media',
+            detail=texts.t('CABINET_MEDIA_UPLOAD_FAILED', 'Failed to upload media'),
         ) from error
     finally:
         await bot.session.close()
 
 
-@router.get('/{file_id}', name='cabinet_download_media')
+@router.get('/{file_id}', name='cabinet_download_media', summary='دریافت فایل تیکت',
+            description='دریافت فایل تیکت با توکن دسترسی معتبر.')
 async def download_media(
     file_id: str,
-    token: str = Query('', description='Signed access token from the ticket response'),
+    token: str = Query('', description='توکن دسترسی امضاشده از پاسخ تیکت'),
 ) -> Response:
     """
     Download media file by file_id.
@@ -303,7 +310,7 @@ async def download_media(
     if not _FILE_ID_RE.match(file_id) or not _verify_media_token(file_id, token):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Media file not found',
+            detail=get_texts('fa').t('CABINET_MEDIA_NOT_FOUND'),
         )
 
     bot = create_bot()
@@ -313,7 +320,7 @@ async def download_media(
         if not file.file_path:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail='Media file not found',
+                detail=get_texts('fa').t('CABINET_MEDIA_NOT_FOUND'),
             )
 
         buffer = await bot.download_file(file.file_path)
@@ -333,7 +340,7 @@ async def download_media(
         logger.error('Failed to download media', file_id=file_id, error=error)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail='Failed to download media',
+            detail=get_texts('fa').t('CABINET_MEDIA_DOWNLOAD_FAILED'),
         ) from error
     finally:
         await bot.session.close()

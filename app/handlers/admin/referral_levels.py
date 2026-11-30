@@ -1617,13 +1617,15 @@ def _trigger_labels(texts: Texts):
 def _numeric_fields(texts: Texts):
     return {
         'referrer_percent': (texts.t('ADMIN_REFERRAL_LEVEL_UI_012', 'Процент пригласившему'), '%', 100),
-        'referrer_fixed_kopeks': (texts.t('ADMIN_REFERRAL_LEVEL_UI_013', 'Фикс. сумма пригласившему'), '₽', None),
+        'referrer_fixed_kopeks': (texts.t('ADMIN_REFERRAL_LEVEL_UI_013', 'Фикс. сумма пригласившему'),
+                                  settings.CURRENCY_SYMBOL if texts.language == 'fa' else '₽', None),
         'referrer_days': (
             texts.t('ADMIN_REFERRAL_LEVEL_UI_014', 'Дни пригласившему'),
             texts.t('ADMIN_REFERRAL_LEVEL_UI_015', 'дн.'),
             3650,
         ),
-        'referee_fixed_kopeks': (texts.t('ADMIN_REFERRAL_LEVEL_UI_016', 'Фикс. сумма приглашённому'), '₽', None),
+        'referee_fixed_kopeks': (texts.t('ADMIN_REFERRAL_LEVEL_UI_016', 'Фикс. сумма приглашённому'),
+                                 settings.CURRENCY_SYMBOL if texts.language == 'fa' else '₽', None),
         'referee_days': (
             texts.t('ADMIN_REFERRAL_LEVEL_UI_017', 'Дни приглашённому'),
             texts.t('ADMIN_REFERRAL_LEVEL_UI_015', 'дн.'),

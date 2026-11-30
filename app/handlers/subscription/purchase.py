@@ -69,6 +69,14 @@ from .common import hide_subscription_device_row
 logger = structlog.get_logger(__name__)
 
 
+def _format_daily_subscription_price(texts: Texts, amount_kopeks: int) -> str:
+    if (texts.language or '').split('-')[0].lower() == 'fa':
+        return texts.t('SUBSCRIPTION_UI_DAILY_PRICE_EXACT').format(
+            price=settings.format_price(amount_kopeks, round_kopeks=False)
+        )
+    return texts.t('SUBSCRIPTION_UI_DAILY_PRICE', 'Цена: {price:.2f} ₽/день').format(price=amount_kopeks / 100)
+
+
 async def _resolve_subscription(callback, db_user, db, state=None):
     """Resolve subscription — delegates to shared resolve_subscription_from_context."""
     from .common import resolve_subscription_from_context
@@ -212,7 +220,7 @@ async def show_subscription_info(callback: types.CallbackQuery, db_user: User, d
 
     await db.refresh(db_user)
 
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     gift_enabled = True
     # Multi-tariff: this branch is only reached in single-tariff mode (multi-tariff
     # is redirected to show_my_subscriptions above). db_user.subscription returns
@@ -222,7 +230,7 @@ async def show_subscription_info(callback: types.CallbackQuery, db_user: User, d
     if not subscription:
         await callback.message.edit_text(
             texts.SUBSCRIPTION_NONE,
-            reply_markup=get_subscription_keyboard(db_user.language, has_subscription=False, gift_enabled=gift_enabled),
+            reply_markup=get_subscription_keyboard(texts.language, has_subscription=False, gift_enabled=gift_enabled),
         )
         await callback.answer()
         return
@@ -335,7 +343,7 @@ async def show_subscription_info(callback: types.CallbackQuery, db_user: User, d
             devices_used = await get_current_devices_count(db_user)
             devices_used_str = str(devices_used)
 
-    servers_names = await get_servers_display_names(subscription.connected_squads, db_user.language)
+    servers_names = await get_servers_display_names(subscription.connected_squads, texts.language)
     servers_display = servers_names or texts.t('SUBSCRIPTION_NO_SERVERS', 'Нет серверов')
 
     # Получаем информацию о тарифе для режима тарифов
@@ -375,10 +383,7 @@ async def show_subscription_info(callback: types.CallbackQuery, db_user: User, d
                     from app.services.pricing_engine import PricingEngine
 
                     daily_kopeks = PricingEngine.daily_subscription_price(subscription, tariff, db_user)
-                    daily_price = daily_kopeks / 100
-                    tariff_info_lines.append(
-                        texts.t('SUBSCRIPTION_UI_DAILY_PRICE', 'Цена: {price:.2f} ₽/день').format(price=daily_price)
-                    )
+                    tariff_info_lines.append(_format_daily_subscription_price(texts, daily_kopeks))
 
                     # Прогресс-бар до следующего списания
                     last_charge = getattr(subscription, 'last_daily_charge_at', None)
@@ -480,7 +485,7 @@ async def show_subscription_info(callback: types.CallbackQuery, db_user: User, d
 
     message = message_template.format(
         full_name=html.escape(db_user.full_name or ''),
-        balance=settings.format_price(db_user.balance_kopeks),
+        balance=settings.format_price(db_user.balance_kopeks, round_kopeks=False),
         status_emoji=status_emoji,
         status_display=status_display,
         warning=warning_text,
@@ -598,7 +603,7 @@ async def show_subscription_info(callback: types.CallbackQuery, db_user: User, d
 
     payhot_rows = await payhot_menu_rows(db, db_user, subscription, texts)
     keyboard = get_subscription_keyboard(
-        db_user.language,
+        texts.language,
         has_subscription=True,
         is_trial=subscription.is_trial,
         cispay_recurring=cispay_recurring,
@@ -621,7 +626,7 @@ async def show_trial_offer(callback: types.CallbackQuery, db_user: User, db: Asy
         await callback.answer()
         return
 
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     # Триал отключён глобально (нулевая длительность) либо для этого типа пользователя
     if settings.TRIAL_DURATION_DAYS <= 0 or settings.is_trial_disabled_for_user(
@@ -629,7 +634,7 @@ async def show_trial_offer(callback: types.CallbackQuery, db_user: User, db: Asy
     ):
         await callback.message.edit_text(
             texts.t('TRIAL_DISABLED_FOR_USER_TYPE', 'Пробный период недоступен'),
-            reply_markup=get_back_keyboard(db_user.language),
+            reply_markup=get_back_keyboard(texts.language),
         )
         await callback.answer()
         return
@@ -640,7 +645,7 @@ async def show_trial_offer(callback: types.CallbackQuery, db_user: User, db: Asy
     # subscription. In multi-tariff mode a user can have multiple subscriptions, but
     # trial eligibility is still "has any subscription" so this check is correct.
     if db_user.is_trial_already_used():
-        await callback.message.edit_text(texts.TRIAL_ALREADY_USED, reply_markup=get_back_keyboard(db_user.language))
+        await callback.message.edit_text(texts.TRIAL_ALREADY_USED, reply_markup=get_back_keyboard(texts.language))
         await callback.answer()
         return
 
@@ -726,7 +731,7 @@ async def show_trial_offer(callback: types.CallbackQuery, db_user: User, db: Asy
             price_line = texts.t(
                 'TRIAL_PAYMENT_PRICE_LINE',
                 '\n💳 <b>Стоимость активации:</b> {price}',
-            ).format(price=settings.format_price(trial_price))
+            ).format(price=settings.format_price(trial_price, round_kopeks=False))
 
     trial_text = texts.TRIAL_AVAILABLE.format(
         days=trial_days,
@@ -737,7 +742,7 @@ async def show_trial_offer(callback: types.CallbackQuery, db_user: User, db: Asy
         price_line=price_line,
     )
 
-    await callback.message.edit_text(trial_text, reply_markup=get_trial_keyboard(db_user.language))
+    await callback.message.edit_text(trial_text, reply_markup=get_trial_keyboard(texts.language))
     await callback.answer()
 
 
@@ -834,7 +839,7 @@ def _get_trial_payment_keyboard(language: str, can_pay_from_balance: bool = Fals
 async def activate_trial(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
     from app.services.trial_activation_service import get_trial_activation_charge_amount
 
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     # Проверка ограничения на покупку/продление подписки
     if getattr(db_user, 'restriction_subscription', False):
@@ -871,7 +876,7 @@ async def activate_trial(callback: types.CallbackQuery, db_user: User, db: Async
     ):
         await callback.message.edit_text(
             texts.t('TRIAL_DISABLED_FOR_USER_TYPE', 'Пробный период недоступен'),
-            reply_markup=get_back_keyboard(db_user.language),
+            reply_markup=get_back_keyboard(db_user.language or 'fa'),
         )
         await callback.answer()
         return
@@ -881,7 +886,7 @@ async def activate_trial(callback: types.CallbackQuery, db_user: User, db: Async
     # Multi-tariff note: db_user.subscription returns the first active/most recent
     # subscription. Trial eligibility is "has any subscription" so this check is correct.
     if db_user.is_trial_already_used():
-        await callback.message.edit_text(texts.TRIAL_ALREADY_USED, reply_markup=get_back_keyboard(db_user.language))
+        await callback.message.edit_text(texts.TRIAL_ALREADY_USED, reply_markup=get_back_keyboard(db_user.language or 'fa'))
         await callback.answer()
         return
 
@@ -928,8 +933,8 @@ async def activate_trial(callback: types.CallbackQuery, db_user: User, db: Async
             f'📊 {texts.t("TRAFFIC", "Трафик")}: {traffic_label}',
             f'📱 {texts.t("DEVICES", "Устройства")}: {paid_trial_devices}',
             '',
-            f'💰 {texts.t("PRICE", "Стоимость")}: {settings.format_price(trial_price_kopeks)}',
-            f'💳 {texts.t("YOUR_BALANCE", "Ваш баланс")}: {settings.format_price(user_balance_kopeks)}',
+            f'💰 {texts.t("PRICE", "Стоимость")}: {settings.format_price(trial_price_kopeks, round_kopeks=False)}',
+            f'💳 {texts.t("YOUR_BALANCE", "Ваш баланс")}: {settings.format_price(user_balance_kopeks, round_kopeks=False)}',
             '',
         ]
 
@@ -944,7 +949,7 @@ async def activate_trial(callback: types.CallbackQuery, db_user: User, db: Async
             message_lines.append(texts.t('PAID_TRIAL_SELECT_PAYMENT', 'Выберите подходящий способ оплаты:'))
 
         message_text = '\n'.join(message_lines)
-        keyboard = _get_trial_payment_keyboard(db_user.language, can_pay_from_balance)
+        keyboard = _get_trial_payment_keyboard(db_user.language or 'fa', can_pay_from_balance)
 
         await callback.message.edit_text(message_text, reply_markup=keyboard, parse_mode='HTML')
         await callback.answer()
@@ -1068,7 +1073,7 @@ async def activate_trial(callback: types.CallbackQuery, db_user: User, db: Async
             await callback.message.edit_text(
                 message,
                 reply_markup=get_insufficient_balance_keyboard(
-                    db_user.language,
+                    db_user.language or 'fa',
                     amount_kopeks=error.required_amount,
                 ),
             )
@@ -1129,7 +1134,7 @@ async def activate_trial(callback: types.CallbackQuery, db_user: User, db: Async
 
             await callback.message.edit_text(
                 failure_text,
-                reply_markup=get_back_keyboard(db_user.language),
+                reply_markup=get_back_keyboard(db_user.language or 'fa'),
             )
             await callback.answer()
             return
@@ -1164,7 +1169,7 @@ async def activate_trial(callback: types.CallbackQuery, db_user: User, db: Async
 
             await callback.message.edit_text(
                 failure_text,
-                reply_markup=get_back_keyboard(db_user.language),
+                reply_markup=get_back_keyboard(db_user.language or 'fa'),
             )
             await callback.answer()
             return
@@ -1190,7 +1195,7 @@ async def activate_trial(callback: types.CallbackQuery, db_user: User, db: Async
             payment_note = '\n\n' + texts.t(
                 'TRIAL_PAYMENT_CHARGED_NOTE',
                 '💳 С вашего баланса списано {amount}.',
-            ).format(amount=settings.format_price(charged_amount))
+            ).format(amount=settings.format_price(charged_amount, round_kopeks=False))
 
         if remnawave_user and subscription_link:
             if settings.is_happ_cryptolink_mode():
@@ -1341,7 +1346,7 @@ async def activate_trial(callback: types.CallbackQuery, db_user: User, db: Async
 
             await callback.message.edit_text(
                 trial_success_text,
-                reply_markup=add_subscription_mirror_selector(connect_keyboard, subscription, db_user.language),
+                reply_markup=add_subscription_mirror_selector(connect_keyboard, subscription, db_user.language or 'fa'),
                 parse_mode='HTML',
             )
         else:
@@ -1352,7 +1357,7 @@ async def activate_trial(callback: types.CallbackQuery, db_user: User, db: Async
             trial_success_text += payment_note
             await callback.message.edit_text(
                 trial_success_text,
-                reply_markup=get_back_keyboard(db_user.language),
+                reply_markup=get_back_keyboard(db_user.language or 'fa'),
             )
 
         logger.info('✅ Активирована тестовая подписка для пользователя', telegram_id=db_user.telegram_id)
@@ -1385,7 +1390,7 @@ async def activate_trial(callback: types.CallbackQuery, db_user: User, db: Async
                     'Не удалось завершить активацию триала. Средства возвращены на баланс. Попробуйте позже.',
                 )
 
-        await callback.message.edit_text(failure_text, reply_markup=get_back_keyboard(db_user.language))
+        await callback.message.edit_text(failure_text, reply_markup=get_back_keyboard(db_user.language or 'fa'))
         await callback.answer()
         return
 
@@ -1398,7 +1403,7 @@ async def start_subscription_purchase(
     db_user: User,
     db: AsyncSession,
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     # Проверяем режим продаж - если tariffs, перенаправляем на выбор тарифов
     if settings.is_tariffs_mode():
@@ -1407,7 +1412,7 @@ async def start_subscription_purchase(
         await show_tariffs_list(callback, db_user, db, state)
         return
 
-    keyboard = get_subscription_period_keyboard(db_user.language, db_user)
+    keyboard = get_subscription_period_keyboard(texts.language, db_user)
     prompt_text = await _build_subscription_period_prompt(db_user, texts, db)
 
     await _edit_message_text_or_caption(
@@ -1495,7 +1500,7 @@ async def _edit_message_text_or_caption(
 async def save_cart_and_redirect_to_topup(
     callback: types.CallbackQuery, state: FSMContext, db_user: User, missing_amount: int
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     data = await state.get_data()
 
     # Сохраняем данные корзины в Redis
@@ -1518,7 +1523,7 @@ async def save_cart_and_redirect_to_topup(
             balance=texts.format_price(db_user.balance_kopeks, round_kopeks=False),
         ),
         reply_markup=get_payment_methods_keyboard_with_cart(
-            db_user.language,
+            db_user.language or 'fa',
             missing_amount,
         ),
         parse_mode='HTML',
@@ -1531,14 +1536,14 @@ async def return_to_saved_cart(callback: types.CallbackQuery, state: FSMContext,
 
     if not cart_data:
         await callback.answer(
-            get_texts(getattr(db_user, 'language', None)).t(
+            get_texts(getattr(db_user, 'language', None) or 'fa').t(
                 'SUBSCRIPTION_UI_CART_NOT_FOUND', '❌ Сохраненная корзина не найдена'
             ),
             show_alert=True,
         )
         return
 
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     # Проверяем режим корзины - если это тарифная корзина, перенаправляем на соответствующий обработчик
     cart_mode = cart_data.get('cart_mode')
@@ -1638,7 +1643,7 @@ async def return_to_saved_cart(callback: types.CallbackQuery, state: FSMContext,
     if total_price > 0 and db_user.balance_kopeks < total_price:
         missing_amount = total_price - db_user.balance_kopeks
         insufficient_keyboard = get_insufficient_balance_keyboard_with_cart(
-            db_user.language,
+            db_user.language or 'fa',
             missing_amount,
         )
         insufficient_text = texts.t(
@@ -1661,10 +1666,10 @@ async def return_to_saved_cart(callback: types.CallbackQuery, state: FSMContext,
             )
         return
 
-    countries = await _get_available_countries(db_user.promo_group_id, language=db_user.language)
+    countries = await _get_available_countries(db_user.promo_group_id, language=db_user.language or 'fa')
     selected_countries_names = []
 
-    period_display = format_period_description(prepared_cart_data['period_days'], db_user.language)
+    period_display = format_period_description(prepared_cart_data['period_days'], db_user.language or 'fa')
 
     # Проверяем наличие ключа 'countries' в данных корзины
     cart_countries = prepared_cart_data.get('countries', [])
@@ -1716,7 +1721,7 @@ async def return_to_saved_cart(callback: types.CallbackQuery, state: FSMContext,
         [
             '',
             texts.t('SUBSCRIPTION_UI_TOTAL_COST', '💎 Общая стоимость: {amount}').format(
-                amount=texts.format_price(total_price)
+                amount=texts.format_price(total_price, round_kopeks=False)
             ),
             '',
             texts.t('SUBSCRIPTION_UI_CONFIRM_PURCHASE_QUESTION', 'Подтверждаете покупку?'),
@@ -1729,7 +1734,7 @@ async def return_to_saved_cart(callback: types.CallbackQuery, state: FSMContext,
     await state.set_data(prepared_cart_data)
     await state.set_state(SubscriptionStates.confirming_purchase)
 
-    confirm_keyboard = get_subscription_confirm_keyboard_with_cart(db_user.language)
+    confirm_keyboard = get_subscription_confirm_keyboard_with_cart(db_user.language or 'fa')
 
     if _message_needs_update(callback.message, summary_text, confirm_keyboard):
         await callback.message.edit_text(summary_text, reply_markup=confirm_keyboard, parse_mode='HTML')
@@ -1748,7 +1753,7 @@ async def handle_extend_subscription(
         await callback.answer()
         return
 
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     if settings.is_multi_tariff_enabled():
         subscription, _sub_id = await _resolve_subscription(callback, db_user, db, state)
@@ -1905,7 +1910,7 @@ async def handle_extend_subscription(
             final_price = price_info
             original_price = final_price
 
-        period_display = format_period_description(days, db_user.language)
+        period_display = format_period_description(days, texts.language)
 
         # Calculate discount percentage for PriceInfo
         discount_percent = 0
@@ -1919,7 +1924,8 @@ async def handle_extend_subscription(
 
         prices_text += (
             format_price_text(
-                period_label=period_display, price_info=price_info_obj, format_price_func=texts.format_price
+                period_label=period_display, price_info=price_info_obj,
+                format_price_func=lambda amount: texts.format_price(amount, round_kopeks=False),
             )
             + '\n'
         )
@@ -1982,7 +1988,7 @@ async def handle_extend_subscription(
 
     await callback.message.edit_text(
         message_text,
-        reply_markup=get_extend_subscription_keyboard_with_prices(db_user.language, renewal_prices),
+        reply_markup=get_extend_subscription_keyboard_with_prices(texts.language, renewal_prices),
         parse_mode='HTML',
     )
 
@@ -1994,12 +2000,12 @@ async def confirm_extend_subscription(
 ):
     if not callback.data:
         await callback.answer(
-            get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_DATA_ERROR', '⚠ Ошибка данных'),
+            get_texts(getattr(db_user, 'language', None) or 'fa').t('SUBSCRIPTION_UI_DATA_ERROR', '⚠ Ошибка данных'),
             show_alert=True,
         )
         return
     days = int(callback.data.split('_')[2])
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     # Block classic subscription renewal when tariff mode is active
     if settings.is_tariffs_mode():
@@ -2094,7 +2100,7 @@ async def confirm_extend_subscription(
 
     if price > 0 and db_user.balance_kopeks < price:
         missing_kopeks = price - db_user.balance_kopeks
-        required_text = texts.format_price(price)
+        required_text = texts.format_price(price, round_kopeks=False)
         message_text = texts.t(
             'ADDON_INSUFFICIENT_FUNDS_MESSAGE',
             (
@@ -2136,7 +2142,7 @@ async def confirm_extend_subscription(
         await callback.message.edit_text(
             message_text,
             reply_markup=get_insufficient_balance_keyboard(
-                db_user.language,
+                db_user.language or 'fa',
                 amount_kopeks=missing_kopeks,
                 has_saved_cart=True,  # Указываем, что есть сохраненная корзина
             ),
@@ -2173,7 +2179,7 @@ async def confirm_extend_subscription(
                 'SUBSCRIPTION_UI_RENEW_FAILED_SUPPORT',
                 '⚠ Произошла ошибка при продлении подписки. Обратитесь в поддержку.',
             ),
-            reply_markup=get_back_keyboard(db_user.language),
+            reply_markup=get_back_keyboard(db_user.language or 'fa'),
         )
         await callback.answer()
         return
@@ -2187,7 +2193,7 @@ async def confirm_extend_subscription(
     ).format(
         days=days,
         date=format_local_datetime(refreshed_end_date, '%d.%m.%Y %H:%M'),
-        amount=texts.format_price(price),
+        amount=texts.format_price(price, round_kopeks=False),
     )
 
     # Добавляем уведомление о сбросе трафика
@@ -2200,9 +2206,9 @@ async def confirm_extend_subscription(
     if promo_offer_discount > 0:
         success_message += texts.t(
             'SUBSCRIPTION_UI_EXTRA_DISCOUNT_SUFFIX', ' (включая доп. скидку {percent}%: -{amount})'
-        ).format(percent=offer_pct, amount=texts.format_price(promo_offer_discount))
+        ).format(percent=offer_pct, amount=texts.format_price(promo_offer_discount, round_kopeks=False))
 
-    await callback.message.edit_text(success_message, reply_markup=get_back_keyboard(db_user.language))
+    await callback.message.edit_text(success_message, reply_markup=get_back_keyboard(db_user.language or 'fa'))
 
     logger.info(
         '✅ Пользователь продлил подписку на дней за ₽',
@@ -2216,7 +2222,7 @@ async def confirm_extend_subscription(
 
 async def select_period(callback: types.CallbackQuery, state: FSMContext, db_user: User, db: AsyncSession):
     period_days = int(callback.data.split('_')[1])
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     # Валидация что период доступен
     available_periods = settings.get_available_subscription_periods()
@@ -2254,14 +2260,14 @@ async def select_period(callback: types.CallbackQuery, state: FSMContext, db_use
             return
 
         await callback.message.edit_text(
-            texts.SELECT_TRAFFIC, reply_markup=get_traffic_packages_keyboard(db_user.language)
+            texts.SELECT_TRAFFIC, reply_markup=get_traffic_packages_keyboard(texts.language)
         )
         await state.set_state(SubscriptionStates.selecting_traffic)
         await callback.answer()
         return
 
     if await _should_show_countries_management(db_user):
-        countries = await _get_available_countries(db_user.promo_group_id, language=db_user.language)
+        countries = await _get_available_countries(db_user.promo_group_id, language=texts.language)
         # Автоматически предвыбираем бесплатные серверы
         preselected = _get_preselected_free_countries(countries)
         data['countries'] = preselected
@@ -2270,14 +2276,14 @@ async def select_period(callback: types.CallbackQuery, state: FSMContext, db_use
         selection_text = _build_countries_selection_text(countries, texts.SELECT_COUNTRIES)
         await callback.message.edit_text(
             selection_text,
-            reply_markup=get_countries_keyboard(countries, preselected, db_user.language),
+            reply_markup=get_countries_keyboard(countries, preselected, texts.language),
             parse_mode='HTML',
         )
         await state.set_state(SubscriptionStates.selecting_countries)
         await callback.answer()
         return
 
-    countries = await _get_available_countries(db_user.promo_group_id, language=db_user.language)
+    countries = await _get_available_countries(db_user.promo_group_id, language=texts.language)
     available_countries = [c for c in countries if c.get('is_available', True)]
     data['countries'] = [available_countries[0]['uuid']] if available_countries else []
     await state.set_data(data)
@@ -2286,7 +2292,7 @@ async def select_period(callback: types.CallbackQuery, state: FSMContext, db_use
         selected_devices = data.get('devices', settings.DEFAULT_DEVICE_LIMIT)
 
         await callback.message.edit_text(
-            texts.SELECT_DEVICES, reply_markup=get_devices_keyboard(selected_devices, db_user.language)
+            texts.SELECT_DEVICES, reply_markup=get_devices_keyboard(selected_devices, texts.language)
         )
         await state.set_state(SubscriptionStates.selecting_devices)
         await callback.answer()
@@ -2297,7 +2303,7 @@ async def select_period(callback: types.CallbackQuery, state: FSMContext, db_use
 
 
 async def select_devices(callback: types.CallbackQuery, state: FSMContext, db_user: User, db: AsyncSession):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     if not settings.is_devices_selection_enabled():
         await callback.answer(
@@ -2343,7 +2349,7 @@ async def select_devices(callback: types.CallbackQuery, state: FSMContext, db_us
 
     if devices != previous_devices:
         try:
-            await callback.message.edit_reply_markup(reply_markup=get_devices_keyboard(devices, db_user.language))
+            await callback.message.edit_reply_markup(reply_markup=get_devices_keyboard(devices, texts.language))
         except TelegramBadRequest as error:
             if 'message is not modified' in str(error).lower():
                 logger.debug('ℹ️ Пропускаем обновление клавиатуры устройств: содержимое не изменилось')
@@ -2356,7 +2362,7 @@ async def select_devices(callback: types.CallbackQuery, state: FSMContext, db_us
 async def devices_continue(callback: types.CallbackQuery, state: FSMContext, db_user: User, db: AsyncSession):
     if callback.data != 'devices_continue':
         await callback.answer(
-            get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_INVALID_REQUEST', '⚠️ Некорректный запрос'),
+            get_texts(getattr(db_user, 'language', None) or 'fa').t('SUBSCRIPTION_UI_INVALID_REQUEST', '⚠️ Некорректный запрос'),
             show_alert=True,
         )
         return
@@ -2370,18 +2376,18 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
     if getattr(db_user, 'restriction_subscription', False):
         reason = html.escape(
             getattr(db_user, 'restriction_reason', None)
-            or get_texts(getattr(db_user, 'language', None)).t(
+            or get_texts(getattr(db_user, 'language', None) or 'fa').t(
                 'SUBSCRIPTION_UI_ADMIN_RESTRICTION_REASON', 'Действие ограничено администратором'
             )
         )
-        texts = get_texts(db_user.language)
+        texts = get_texts(db_user.language or 'fa')
         support_url = settings.get_support_contact_url()
         keyboard = []
         if support_url:
             keyboard.append(
                 [
                     types.InlineKeyboardButton(
-                        text=get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_APPEAL', '🆘 Обжаловать'),
+                        text=get_texts(getattr(db_user, 'language', None) or 'fa').t('SUBSCRIPTION_UI_APPEAL', '🆘 Обжаловать'),
                         url=support_url,
                     )
                 ]
@@ -2389,7 +2395,7 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
         keyboard.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='subscription')])
 
         await callback.message.edit_text(
-            get_texts(getattr(db_user, 'language', None))
+            get_texts(getattr(db_user, 'language', None) or 'fa')
             .t(
                 'SUBSCRIPTION_UI_PURCHASE_RENEW_RESTRICTED_REASON',
                 '🚫 <b>Покупка/продление подписки ограничено</b>\n\n{reason}\n\nЕсли вы считаете это ошибкой, вы можете обжаловать решение.',
@@ -2401,7 +2407,7 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
         return
 
     data = await state.get_data()
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     _ui_texts = texts
 
     await save_subscription_checkout_draft(db_user.id, dict(data))
@@ -2411,7 +2417,7 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
     if period_days is None:
         await callback.message.edit_text(
             texts.t('SUBSCRIPTION_PURCHASE_ERROR', 'Ошибка при оформлении подписки. Попробуйте начать сначала.'),
-            reply_markup=get_back_keyboard(db_user.language),
+            reply_markup=get_back_keyboard(db_user.language or 'fa'),
         )
         await callback.answer()
         return
@@ -2594,7 +2600,7 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
         await callback.message.edit_text(
             message_text,
             reply_markup=get_insufficient_balance_keyboard(
-                db_user.language,
+                db_user.language or 'fa',
                 resume_callback=resume_callback,
                 amount_kopeks=missing_kopeks,
                 has_saved_cart=True,  # Указываем, что есть сохраненная корзина
@@ -2621,7 +2627,7 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
         ).scalar_one()
     managed_purchase = getattr(existing_subscription, 'traffic_accounting_mode', None) in ('managed', 'migrating')
     atomic_purchase = managed_purchase or bool(existing_subscription and existing_subscription.is_trial)
-    purchase_language = db_user.language
+    purchase_language = db_user.language or 'fa'
 
     try:
         success = await subtract_user_balance(
@@ -2656,7 +2662,7 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
             await callback.message.edit_text(
                 message_text,
                 reply_markup=get_insufficient_balance_keyboard(
-                    db_user.language,
+                    db_user.language or 'fa',
                     resume_callback=resume_callback,
                     amount_kopeks=missing_kopeks,
                 ),
@@ -2745,13 +2751,13 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
                     data['countries'] = selected_countries  # чтобы далее использовать фактический список стран
 
             if not selected_countries:
-                texts = get_texts(db_user.language)
+                texts = get_texts(db_user.language or 'fa')
                 await callback.message.edit_text(
                     texts.t(
                         'COUNTRIES_MINIMUM_REQUIRED',
                         '❌ Нельзя отключить все страны. Должна быть подключена хотя бы одна страна.',
                     ),
-                    reply_markup=get_back_keyboard(db_user.language),
+                    reply_markup=get_back_keyboard(db_user.language or 'fa'),
                 )
                 await callback.answer()
                 return
@@ -2820,13 +2826,13 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
                 # Проверяем, была ли это покупка через интерфейс стран, и если да, то требуем хотя бы одну страну
                 # Если в данных явно указано, что это интерфейс стран, или есть другие признаки - требуем страну
                 # Для упрощения - проверим, что страна обязательна, если идет через UI стран
-                texts = get_texts(db_user.language)
+                texts = get_texts(db_user.language or 'fa')
                 await callback.message.edit_text(
                     texts.t(
                         'COUNTRIES_MINIMUM_REQUIRED',
                         '❌ Нельзя отключить все страны. Должна быть подключена хотя бы одна страна.',
                     ),
-                    reply_markup=get_back_keyboard(db_user.language),
+                    reply_markup=get_back_keyboard(db_user.language or 'fa'),
                 )
                 await callback.answer()
                 return
@@ -2947,7 +2953,7 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
                 '⚡ Доп. скидка {percent}%: -{amount}',
             ).format(
                 percent=promo_offer_discount_percent,
-                amount=texts.format_price(promo_offer_discount_value),
+                amount=texts.format_price(promo_offer_discount_value, round_kopeks=False),
             )
 
         if remnawave_user and subscription_link:
@@ -3092,7 +3098,7 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
 
             await callback.message.edit_text(
                 success_text,
-                reply_markup=add_subscription_mirror_selector(connect_keyboard, subscription, db_user.language),
+                reply_markup=add_subscription_mirror_selector(connect_keyboard, subscription, db_user.language or 'fa'),
                 parse_mode='HTML',
             )
         else:
@@ -3104,7 +3110,7 @@ async def confirm_purchase(callback: types.CallbackQuery, state: FSMContext, db_
                     'SUBSCRIPTION_LINK_GENERATING_NOTICE',
                     "{purchase_text}\n\nСсылка генерируется, перейдите в раздел 'Моя подписка' через несколько секунд.",
                 ).format(purchase_text=purchase_text),
-                reply_markup=get_back_keyboard(db_user.language),
+                reply_markup=get_back_keyboard(db_user.language or 'fa'),
             )
 
         purchase_completed = True
@@ -3137,7 +3143,7 @@ async def resume_subscription_checkout(
     state: FSMContext,
     db_user: User,
 ):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     draft = await get_subscription_checkout_draft(db_user.id)
 
@@ -3161,7 +3167,7 @@ async def resume_subscription_checkout(
 
     await callback.message.edit_text(
         summary_text,
-        reply_markup=get_subscription_confirm_keyboard(db_user.language),
+        reply_markup=get_subscription_confirm_keyboard(db_user.language or 'fa'),
         parse_mode='HTML',
     )
 
@@ -3215,7 +3221,7 @@ async def handle_subscription_settings(callback: types.CallbackQuery, db_user: U
         await callback.answer()
         return
 
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     if settings.is_multi_tariff_enabled():
         await callback.answer(
@@ -3280,7 +3286,7 @@ async def handle_subscription_settings(callback: types.CallbackQuery, db_user: U
     await callback.message.edit_text(
         settings_text,
         reply_markup=get_updated_subscription_settings_keyboard(
-            db_user.language,
+            db_user.language or 'fa',
             show_countries,
             tariff=tariff,
             subscription=subscription,
@@ -3316,7 +3322,7 @@ async def handle_toggle_daily_subscription_pause(callback: types.CallbackQuery, 
     from app.database.crud.subscription import toggle_daily_subscription_pause
     from app.database.crud.tariff import get_tariff_by_id
 
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     if settings.is_multi_tariff_enabled():
         await callback.answer(
@@ -3424,7 +3430,7 @@ async def handle_toggle_daily_subscription_pause(callback: types.CallbackQuery, 
                         'SUBSCRIPTION_UI_RESUME_INSUFFICIENT',
                         '❌ Недостаточно средств для возобновления. Требуется: {amount}',
                     ),
-                ).format(amount=settings.format_price(daily_price)),
+                ).format(amount=settings.format_price(daily_price, round_kopeks=False)),
                 show_alert=True,
             )
             return
@@ -3454,7 +3460,7 @@ async def handle_toggle_daily_subscription_pause(callback: types.CallbackQuery, 
                             'SUBSCRIPTION_UI_RESUME_INSUFFICIENT',
                             '❌ Недостаточно средств для возобновления. Требуется: {amount}',
                         ),
-                    ).format(amount=settings.format_price(daily_price)),
+                    ).format(amount=settings.format_price(daily_price, round_kopeks=False)),
                     show_alert=True,
                 )
                 return
@@ -3634,14 +3640,14 @@ async def handle_trial_pay_with_balance(callback: types.CallbackQuery, db_user: 
     """Обрабатывает оплату триала с баланса."""
     from app.services.trial_activation_service import get_trial_activation_charge_amount
 
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     # Проверяем права на триал
     # PENDING триальные подписки не считаются - пользователь может повторить оплату
     # Multi-tariff note: trial eligibility is "has any subscription", so checking
     # db_user.subscription (first active/most recent) is correct in all modes.
     if db_user.is_trial_already_used():
-        await callback.message.edit_text(texts.TRIAL_ALREADY_USED, reply_markup=get_back_keyboard(db_user.language))
+        await callback.message.edit_text(texts.TRIAL_ALREADY_USED, reply_markup=get_back_keyboard(db_user.language or 'fa'))
         await callback.answer()
         return
 
@@ -3660,7 +3666,7 @@ async def handle_trial_pay_with_balance(callback: types.CallbackQuery, db_user: 
             texts.t(
                 'INSUFFICIENT_BALANCE',
                 '❌ Недостаточно средств на балансе. Пополните баланс на {amount} и попробуйте снова.',
-            ).format(amount=settings.format_price(topup_needed_kopeks)),
+            ).format(amount=settings.format_price(topup_needed_kopeks, round_kopeks=False)),
             show_alert=True,
         )
         return
@@ -3795,7 +3801,7 @@ async def handle_trial_pay_with_balance(callback: types.CallbackQuery, db_user: 
                     'TRIAL_PROVISIONING_FAILED',
                     'Не удалось завершить активацию триала. Средства возвращены на баланс.',
                 ),
-                reply_markup=get_back_keyboard(db_user.language),
+                reply_markup=get_back_keyboard(db_user.language or 'fa'),
             )
             await callback.answer()
             return
@@ -3823,7 +3829,7 @@ async def handle_trial_pay_with_balance(callback: types.CallbackQuery, db_user: 
                     'TRIAL_PROVISIONING_FAILED',
                     'Не удалось завершить активацию триала. Средства возвращены на баланс.',
                 ),
-                reply_markup=get_back_keyboard(db_user.language),
+                reply_markup=get_back_keyboard(db_user.language or 'fa'),
             )
             await callback.answer()
             return
@@ -3847,7 +3853,7 @@ async def handle_trial_pay_with_balance(callback: types.CallbackQuery, db_user: 
         payment_note = '\n\n' + texts.t(
             'TRIAL_PAYMENT_CHARGED_NOTE',
             '💳 С вашего баланса списано {amount}.',
-        ).format(amount=settings.format_price(trial_price_kopeks))
+        ).format(amount=settings.format_price(trial_price_kopeks, round_kopeks=False))
 
         if remnawave_user and subscription_link:
             if settings.is_happ_cryptolink_mode():
@@ -3895,7 +3901,7 @@ async def handle_trial_pay_with_balance(callback: types.CallbackQuery, db_user: 
 
             await callback.message.edit_text(
                 trial_success_text,
-                reply_markup=add_subscription_mirror_selector(connect_keyboard, subscription, db_user.language),
+                reply_markup=add_subscription_mirror_selector(connect_keyboard, subscription, db_user.language or 'fa'),
                 parse_mode='HTML',
             )
         else:
@@ -3907,7 +3913,7 @@ async def handle_trial_pay_with_balance(callback: types.CallbackQuery, db_user: 
 
             await callback.message.edit_text(
                 trial_success_text,
-                reply_markup=get_back_keyboard(db_user.language),
+                reply_markup=get_back_keyboard(db_user.language or 'fa'),
                 parse_mode='HTML',
             )
 
@@ -3945,7 +3951,7 @@ async def handle_trial_pay_with_balance(callback: types.CallbackQuery, db_user: 
                 'TRIAL_ACTIVATION_ERROR',
                 '❌ Произошла ошибка при активации триала. Средства возвращены на баланс.',
             ),
-            reply_markup=get_back_keyboard(db_user.language),
+            reply_markup=get_back_keyboard(db_user.language or 'fa'),
         )
         await callback.answer()
 
@@ -4056,14 +4062,14 @@ async def handle_trial_payment_method(callback: types.CallbackQuery, db_user: Us
     from app.services.payment_service import PaymentService
     from app.services.trial_activation_service import get_trial_activation_charge_amount
 
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     # Проверяем права на триал
     # PENDING триальные подписки не считаются - пользователь может повторить оплату
     # Multi-tariff note: trial eligibility is "has any subscription", so checking
     # db_user.subscription (first active/most recent) is correct in all modes.
     if db_user.is_trial_already_used():
-        await callback.message.edit_text(texts.TRIAL_ALREADY_USED, reply_markup=get_back_keyboard(db_user.language))
+        await callback.message.edit_text(texts.TRIAL_ALREADY_USED, reply_markup=get_back_keyboard(db_user.language or 'fa'))
         await callback.answer()
         return
 
@@ -4187,7 +4193,7 @@ async def handle_trial_payment_method(callback: types.CallbackQuery, db_user: Us
                     '⭐ Для оплаты пробной подписки нажмите кнопку оплаты в сообщении выше.\n\n'
                     'После успешной оплаты подписка будет активирована автоматически.',
                 ),
-                reply_markup=get_back_keyboard(db_user.language),
+                reply_markup=get_back_keyboard(db_user.language or 'fa'),
                 parse_mode='HTML',
             )
 
@@ -4359,7 +4365,7 @@ async def handle_trial_payment_method(callback: types.CallbackQuery, db_user: Us
                 description=texts.t('PAID_TRIAL_PAYMENT_DESC', 'Пробная подписка на {days} дней').format(
                     days=trial_duration
                 ),
-                language=db_user.language,
+                language=db_user.language or 'fa',
             )
 
             if not payment_result or not payment_result.get('payment_url'):
@@ -4405,7 +4411,7 @@ async def handle_trial_payment_method(callback: types.CallbackQuery, db_user: Us
                 description=texts.t('PAID_TRIAL_PAYMENT_DESC', 'Пробная подписка на {days} дней').format(
                     days=trial_duration
                 ),
-                language=db_user.language,
+                language=db_user.language or 'fa',
             )
 
             if not payment_result or not payment_result.get('payment_url'):
@@ -4450,7 +4456,7 @@ async def handle_trial_payment_method(callback: types.CallbackQuery, db_user: Us
                 description=texts.t('PAID_TRIAL_PAYMENT_DESC', 'Пробная подписка на {days} дней').format(
                     days=trial_duration
                 ),
-                language=db_user.language,
+                language=db_user.language or 'fa',
             )
 
             if not payment_result or not payment_result.get('payment_url'):
@@ -4496,7 +4502,7 @@ async def handle_trial_payment_method(callback: types.CallbackQuery, db_user: Us
                 description=texts.t('PAID_TRIAL_PAYMENT_DESC', 'Пробная подписка на {days} дней').format(
                     days=trial_duration
                 ),
-                language=db_user.language,
+                language=db_user.language or 'fa',
             )
 
             if not payment_result or not payment_result.get('payment_url'):
@@ -4551,7 +4557,7 @@ async def handle_trial_payment_method(callback: types.CallbackQuery, db_user: Us
                 description=texts.t('PAID_TRIAL_PAYMENT_DESC', 'Пробная подписка на {days} дней').format(
                     days=trial_duration
                 ),
-                language=db_user.language,
+                language=db_user.language or 'fa',
                 payment_method_code=method_code,
             )
 
@@ -4864,7 +4870,7 @@ async def handle_simple_subscription_purchase(
     db: AsyncSession,
 ):
     """Обрабатывает простую покупку подписки."""
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     if not settings.SIMPLE_SUBSCRIPTION_ENABLED:
         await callback.answer(
@@ -4990,10 +4996,10 @@ async def handle_simple_subscription_purchase(
                 ),
                 '',
                 texts.t('SUBSCRIPTION_UI_COST_VALUE', '💰 Стоимость: {amount}').format(
-                    amount=settings.format_price(price_kopeks)
+                    amount=settings.format_price(price_kopeks, round_kopeks=False)
                 ),
                 texts.t('SUBSCRIPTION_UI_BALANCE_VALUE', '💳 Ваш баланс: {amount}').format(
-                    amount=settings.format_price(user_balance_kopeks)
+                    amount=settings.format_price(user_balance_kopeks, round_kopeks=False)
                 ),
                 '',
                 texts.t(
@@ -5049,10 +5055,10 @@ async def handle_simple_subscription_purchase(
                 ),
                 '',
                 texts.t('SUBSCRIPTION_UI_COST_VALUE', '💰 Стоимость: {amount}').format(
-                    amount=settings.format_price(price_kopeks)
+                    amount=settings.format_price(price_kopeks, round_kopeks=False)
                 ),
                 texts.t('SUBSCRIPTION_UI_BALANCE_VALUE', '💳 Ваш баланс: {amount}').format(
-                    amount=settings.format_price(user_balance_kopeks)
+                    amount=settings.format_price(user_balance_kopeks, round_kopeks=False)
                 ),
                 '',
                 texts.t('SUBSCRIPTION_UI_CHOOSE_PAYMENT_METHOD', 'Выберите способ оплаты:'),
@@ -5061,7 +5067,7 @@ async def handle_simple_subscription_purchase(
 
         message_text = '\n'.join(simple_lines)
 
-        keyboard = _get_simple_subscription_payment_keyboard(db_user.language)
+        keyboard = _get_simple_subscription_payment_keyboard(db_user.language or 'fa')
 
     await callback.message.edit_text(message_text, reply_markup=keyboard, parse_mode='HTML')
 
@@ -5085,7 +5091,7 @@ async def _extend_simple_tariff_subscription(
     subscription_id = subscription.id
     db_user = await lock_user_for_pricing(db, db_user.id)
     # Rollback expires ORM attributes; keep the translation context beforehand.
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     subscription = await db.scalar(
         select(Subscription)
         .where(Subscription.id == subscription_id, Subscription.user_id == db_user.id)
@@ -5119,7 +5125,7 @@ async def _extend_simple_tariff_subscription(
     if price > db_user.balance_kopeks:
         missing = price - db_user.balance_kopeks
         user_id = db_user.id
-        language = db_user.language
+        language = db_user.language or 'fa'
         balance = db_user.balance_kopeks
         cart = {
             'cart_mode': 'extend',
@@ -5146,7 +5152,9 @@ async def _extend_simple_tariff_subscription(
             '⚠️ <b>Недостаточно средств</b>\n\nСтоимость услуги: {required}\n'
             'На балансе: {balance}\nНе хватает: {missing}\n\nВыберите способ пополнения.',
         ).format(
-            required=texts.format_price(price), balance=texts.format_price(balance), missing=texts.format_price(missing)
+            required=texts.format_price(price, round_kopeks=False),
+            balance=texts.format_price(balance, round_kopeks=False),
+            missing=texts.format_price(missing, round_kopeks=False),
         )
         await callback.message.edit_text(
             message,
@@ -5173,9 +5181,9 @@ async def _extend_simple_tariff_subscription(
         ).format(
             days=period_days,
             date=format_local_datetime(result.subscription.end_date, '%d.%m.%Y %H:%M'),
-            amount=texts.format_price(price),
+            amount=texts.format_price(price, round_kopeks=False),
         ),
-        reply_markup=get_back_keyboard(db_user.language),
+        reply_markup=get_back_keyboard(db_user.language or 'fa'),
     )
     await callback.answer()
 
@@ -5210,7 +5218,7 @@ async def _extend_existing_subscription(
             .execution_options(populate_existing=True)
         )
     ).scalar_one()
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     # Рассчитываем цену подписки (group discounts per-category)
     subscription_params = {
@@ -5290,7 +5298,7 @@ async def _extend_existing_subscription(
         await callback.message.edit_text(
             message_text,
             reply_markup=get_insufficient_balance_keyboard(
-                db_user.language, amount_kopeks=missing_kopeks, has_saved_cart=True
+                db_user.language or 'fa', amount_kopeks=missing_kopeks, has_saved_cart=True
             ),
             parse_mode='HTML',
         )
@@ -5411,14 +5419,14 @@ async def _extend_existing_subscription(
     ).format(
         days=period_days,
         date=format_local_datetime(new_end_date, '%d.%m.%Y %H:%M'),
-        amount=texts.format_price(price_kopeks),
+        amount=texts.format_price(price_kopeks, round_kopeks=False),
     )
 
     # Если это была триальная подписка, добавляем информацию о преобразовании
     if was_trial:
         success_message += texts.t('SUBSCRIPTION_UI_TRIAL_CONVERTED', '\n🎯 Триальная подписка преобразована в платную')
 
-    await callback.message.edit_text(success_message, reply_markup=get_back_keyboard(db_user.language))
+    await callback.message.edit_text(success_message, reply_markup=get_back_keyboard(db_user.language or 'fa'))
 
     logger.info(
         '✅ Пользователь продлил подписку на дней за ₽',

@@ -20,14 +20,14 @@ from ..dependencies import get_cabinet_db, require_permission
 
 logger = structlog.get_logger(__name__)
 
-router = APIRouter(prefix='/admin/rbac', tags=['Admin RBAC'])
+router = APIRouter(prefix='/admin/rbac', tags=['نقش‌ها و دسترسی‌های ادمین'])
 
 
 # ============ Schemas ============
 
 
 class RoleResponse(BaseModel):
-    """Admin role with user count."""
+    """نقش ادمین همراه با تعداد کاربران."""
 
     id: int
     name: str
@@ -43,7 +43,7 @@ class RoleResponse(BaseModel):
 
 
 class RoleCreateRequest(BaseModel):
-    """Create a new custom role."""
+    """ایجاد نقش سفارشی ادمین."""
 
     name: str = Field(min_length=1, max_length=100)
     description: str | None = None
@@ -54,7 +54,7 @@ class RoleCreateRequest(BaseModel):
 
 
 class RoleUpdateRequest(BaseModel):
-    """Update role fields (all optional)."""
+    """ویرایش اطلاعات نقش؛ همه فیلدها اختیاری‌اند."""
 
     name: str | None = Field(default=None, min_length=1, max_length=100)
     description: str | None = None
@@ -66,7 +66,7 @@ class RoleUpdateRequest(BaseModel):
 
 
 class RoleAssignRequest(BaseModel):
-    """Assign a role to a user."""
+    """تخصیص نقش به کاربر."""
 
     user_id: int
     role_id: int
@@ -74,14 +74,14 @@ class RoleAssignRequest(BaseModel):
 
 
 class PermissionSection(BaseModel):
-    """Permission section with available actions."""
+    """بخش دسترسی و عملیات مجاز آن."""
 
     section: str
     actions: list[str]
 
 
 class UserRoleResponse(BaseModel):
-    """User-role assignment details."""
+    """جزئیات تخصیص نقش به کاربر."""
 
     id: int
     user_id: int
@@ -98,7 +98,7 @@ class UserRoleResponse(BaseModel):
 
 
 class AdminWithRolesResponse(BaseModel):
-    """User that has at least one admin role."""
+    """کاربری که حداقل یک نقش ادمین دارد."""
 
     user_id: int
     telegram_id: int | None = None
@@ -155,7 +155,7 @@ async def _get_admin_level(db: AsyncSession, admin: User) -> int:
     return max_level
 
 
-def _validate_permissions(permissions: list[str]) -> None:
+def _validate_permissions(permissions: list[str], language: str = 'fa') -> None:
     """Validate that all provided permissions exist in the registry."""
     all_valid = set(get_all_permissions())
     # Also allow wildcard patterns
@@ -167,7 +167,9 @@ def _validate_permissions(permissions: list[str]) -> None:
     if invalid:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f'Invalid permissions: {", ".join(invalid)}',
+            detail=get_texts(language).t('CABINET_ROLE_INVALID_PERMISSIONS', 'Invalid permissions: {permissions}').format(
+                permissions=', '.join(invalid)
+            ),
         )
 
 
@@ -196,14 +198,17 @@ async def _ensure_can_grant(db: AsyncSession, admin: User, admin_level: int, per
     if not_held:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=f'You cannot grant permissions you do not hold: {", ".join(not_held)}',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t(
+                'CABINET_ROLE_CANNOT_GRANT_PERMISSIONS', 'You cannot grant permissions you do not hold: {permissions}'
+            ).format(permissions=', '.join(not_held)),
         )
 
 
 # ============ Routes ============
 
 
-@router.get('/permissions', response_model=list[PermissionSection])
+@router.get('/permissions', response_model=list[PermissionSection], summary='فهرست دسترسی‌ها',
+            description='دریافت شناسه دسترسی‌ها به تفکیک بخش.')
 async def get_permission_registry(
     admin: User = Depends(require_permission('roles:read')),
 ):
@@ -213,7 +218,8 @@ async def get_permission_registry(
     ]
 
 
-@router.get('/users', response_model=list[AdminWithRolesResponse])
+@router.get('/users', response_model=list[AdminWithRolesResponse], summary='کاربران دارای نقش ادمین',
+            description='فهرست کاربران دارای نقش فعال ادمین.')
 async def list_rbac_users(
     admin: User = Depends(require_permission('roles:read')),
     db: AsyncSession = Depends(get_cabinet_db),
@@ -252,7 +258,8 @@ async def list_rbac_users(
     return list(users_map.values())
 
 
-@router.get('/roles/{role_id}/users', response_model=list[UserRoleResponse])
+@router.get('/roles/{role_id}/users', response_model=list[UserRoleResponse], summary='کاربران یک نقش',
+            description='فهرست کاربران دارای نقش انتخاب‌شده.')
 async def list_role_users(
     role_id: int,
     admin: User = Depends(require_permission('roles:read')),
@@ -263,7 +270,7 @@ async def list_role_users(
 
     role = await AdminRoleCRUD.get_by_id(db, role_id)
     if not role:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Role not found')
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_NOT_FOUND', 'Role not found'))
 
     from sqlalchemy import select as _sa_select
 
@@ -296,7 +303,8 @@ async def list_role_users(
     ]
 
 
-@router.get('/roles', response_model=list[RoleResponse])
+@router.get('/roles', response_model=list[RoleResponse], summary='فهرست نقش‌های ادمین',
+            description='فهرست نقش‌های ادمین و تعداد کاربران هر نقش.')
 async def list_roles(
     admin: User = Depends(require_permission('roles:read')),
     db: AsyncSession = Depends(get_cabinet_db),
@@ -307,7 +315,8 @@ async def list_roles(
     return [await _role_to_response(db, role) for role in roles]
 
 
-@router.post('/roles', response_model=RoleResponse, status_code=status.HTTP_201_CREATED)
+@router.post('/roles', response_model=RoleResponse, status_code=status.HTTP_201_CREATED,
+             summary='ایجاد نقش ادمین', description='ایجاد نقش سفارشی با رعایت سطح دسترسی.')
 async def create_role(
     payload: RoleCreateRequest,
     admin: User = Depends(require_permission('roles:create')),
@@ -315,14 +324,14 @@ async def create_role(
 ):
     """Create a new custom admin role."""
     # Validate permissions list
-    _validate_permissions(payload.permissions)
+    _validate_permissions(payload.permissions, getattr(admin, 'language', None) or 'fa')
 
     # Hierarchy enforcement: cannot create role with level >= own level
     admin_level = await _get_admin_level(db, admin)
     if payload.level >= admin_level:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail='Cannot create a role with level >= your own role level',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_CANNOT_CREATE_LEVEL', 'Cannot create a role with level >= your own role level'),
         )
 
     # Cannot grant permissions the creating admin does not themselves hold.
@@ -333,7 +342,7 @@ async def create_role(
     if existing:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail='Role with this name already exists',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_NAME_EXISTS', 'Role with this name already exists'),
         )
 
     role = await AdminRoleCRUD.create(
@@ -352,7 +361,8 @@ async def create_role(
     return await _role_to_response(db, role)
 
 
-@router.put('/roles/{role_id}', response_model=RoleResponse)
+@router.put('/roles/{role_id}', response_model=RoleResponse, summary='ویرایش نقش ادمین',
+            description='ویرایش نقش با رعایت سطح دسترسی.')
 async def update_role(
     role_id: int,
     payload: RoleUpdateRequest,
@@ -364,7 +374,7 @@ async def update_role(
     if not role:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Role not found',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_NOT_FOUND', 'Role not found'),
         )
 
     admin_level = await _get_admin_level(db, admin)
@@ -373,7 +383,7 @@ async def update_role(
     if role.level >= admin_level:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail='Cannot edit a role at or above your own level',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_CANNOT_EDIT_LEVEL', 'Cannot edit a role at or above your own level'),
         )
 
     update_data = payload.model_dump(exclude_unset=True)
@@ -383,9 +393,17 @@ async def update_role(
         protected = {'is_active', 'level'} & update_data.keys()
         blocked = {field for field in protected if update_data[field] != getattr(role, field)}
         if blocked:
+            language = getattr(admin, 'language', None) or 'fa'
+            texts = get_texts(language)
+            field_names = {
+                'is_active': texts.t('CABINET_ROLE_FIELD_ACTIVE', 'active status'),
+                'level': texts.t('CABINET_ROLE_FIELD_LEVEL', 'level'),
+            }
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f'Cannot change {", ".join(sorted(blocked))} on a system role',
+                detail=texts.t(
+                    'CABINET_ROLE_CANNOT_CHANGE_SYSTEM', 'Cannot change {fields} on a system role'
+                ).format(fields='، '.join(field_names[field] for field in sorted(blocked))),
             )
         # Older clients send unchanged fields with every save. Accept them,
         # but never include protected fields in the system-role write.
@@ -396,12 +414,12 @@ async def update_role(
     if 'level' in update_data and update_data['level'] >= admin_level:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail='Cannot set role level >= your own role level',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_CANNOT_SET_LEVEL', 'Cannot set role level >= your own role level'),
         )
 
     # Validate permissions
     if 'permissions' in update_data and update_data['permissions'] is not None:
-        _validate_permissions(update_data['permissions'])
+        _validate_permissions(update_data['permissions'], getattr(admin, 'language', None) or 'fa')
         # Cannot raise a role's permissions beyond what the editing admin holds.
         await _ensure_can_grant(db, admin, admin_level, update_data['permissions'])
 
@@ -411,14 +429,14 @@ async def update_role(
         if existing:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail='Role with this name already exists',
+                detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_NAME_EXISTS', 'Role with this name already exists'),
             )
 
     updated = await AdminRoleCRUD.update(db, role_id, **update_data)
     if not updated:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Role not found',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_NOT_FOUND', 'Role not found'),
         )
 
     await db.commit()
@@ -427,7 +445,8 @@ async def update_role(
     return await _role_to_response(db, updated)
 
 
-@router.delete('/roles/{role_id}')
+@router.delete('/roles/{role_id}', summary='حذف نقش ادمین',
+               description='حذف نقش سفارشی؛ نقش سیستمی قابل حذف نیست.')
 async def delete_role(
     role_id: int,
     admin: User = Depends(require_permission('roles:delete')),
@@ -438,36 +457,37 @@ async def delete_role(
     if not role:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Role not found',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_NOT_FOUND', 'Role not found'),
         )
 
     if role.is_system:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail='Cannot delete a system role',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_CANNOT_DELETE_SYSTEM', 'Cannot delete a system role'),
         )
 
     admin_level = await _get_admin_level(db, admin)
     if role.level >= admin_level:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail='Cannot delete a role at or above your own level',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_CANNOT_DELETE_LEVEL', 'Cannot delete a role at or above your own level'),
         )
 
     deleted = await AdminRoleCRUD.delete(db, role_id)
     if not deleted:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='Failed to delete role',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_DELETE_FAILED', 'Failed to delete role'),
         )
 
     await db.commit()
 
     logger.info('Admin deleted role', admin_id=admin.id, role_id=role_id, role_name=role.name)
-    return {'message': 'Role deleted', 'role_id': role_id}
+    return {'message': get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_DELETED', 'Role deleted'), 'role_id': role_id}
 
 
-@router.post('/assignments', response_model=UserRoleResponse, status_code=status.HTTP_201_CREATED)
+@router.post('/assignments', response_model=UserRoleResponse, status_code=status.HTTP_201_CREATED,
+             summary='تخصیص نقش', description='تخصیص نقش به کاربر با رعایت سطح دسترسی.')
 async def assign_role(
     payload: RoleAssignRequest,
     admin: User = Depends(require_permission('roles:assign')),
@@ -478,15 +498,17 @@ async def assign_role(
     if not role:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Role not found',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_NOT_FOUND', 'Role not found'),
         )
 
     # Superadmin role is managed exclusively via ADMIN_IDS/ADMIN_EMAILS env config
     if role.level >= SUPERADMIN_LEVEL:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail='Superadmin role is managed via ADMIN_IDS/ADMIN_EMAILS environment variables. '
-            'Add the user there and restart the bot.',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t(
+                'CABINET_ROLE_SUPERADMIN_ENV_MANAGED_ADD',
+                'Superadmin role is managed via ADMIN_IDS/ADMIN_EMAILS. Add the user there and restart the bot.',
+            ),
         )
 
     admin_level = await _get_admin_level(db, admin)
@@ -495,7 +517,7 @@ async def assign_role(
     if role.level >= admin_level:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail='Cannot assign a role with level >= your own role level',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_CANNOT_ASSIGN_LEVEL', 'Cannot assign a role with level >= your own role level'),
         )
 
     # Cannot hand out a role whose permissions exceed the assigning admin's own
@@ -509,7 +531,7 @@ async def assign_role(
     if not target_user:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Target user not found',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_TARGET_USER_NOT_FOUND', 'Target user not found'),
         )
 
     user_role = await UserRoleCRUD.assign_role(
@@ -544,7 +566,8 @@ async def assign_role(
     )
 
 
-@router.delete('/assignments/{assignment_id}')
+@router.delete('/assignments/{assignment_id}', summary='لغو نقش کاربر',
+               description='لغو تخصیص نقش به کاربر با رعایت سطح دسترسی.')
 async def revoke_role(
     assignment_id: int,
     admin: User = Depends(require_permission('roles:assign')),
@@ -559,22 +582,24 @@ async def revoke_role(
     if not user_role:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Role assignment not found',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_ASSIGNMENT_NOT_FOUND', 'Role assignment not found'),
         )
 
     role = await AdminRoleCRUD.get_by_id(db, user_role.role_id)
     if not role:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Associated role not found',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_ASSOCIATED_NOT_FOUND', 'Associated role not found'),
         )
 
     # Superadmin role is managed exclusively via env config
     if role.level >= SUPERADMIN_LEVEL:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail='Superadmin role is managed via ADMIN_IDS/ADMIN_EMAILS environment variables. '
-            'Remove the user from env and restart the bot.',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t(
+                'CABINET_ROLE_SUPERADMIN_ENV_MANAGED_REMOVE',
+                'Superadmin role is managed via ADMIN_IDS/ADMIN_EMAILS. Remove the user there and restart the bot.',
+            ),
         )
 
     admin_level = await _get_admin_level(db, admin)
@@ -583,7 +608,7 @@ async def revoke_role(
     if role.level >= admin_level:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail='Cannot revoke a role at or above your own level',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_CANNOT_REVOKE_LEVEL', 'Cannot revoke a role at or above your own level'),
         )
 
     # Revoke directly on the locked object (avoid CRUD re-fetch without FOR UPDATE).
@@ -603,4 +628,4 @@ async def revoke_role(
         revocation_source='ui',
     )
 
-    return {'message': 'Role revoked', 'assignment_id': assignment_id}
+    return {'message': get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ROLE_REVOKED', 'Role revoked'), 'assignment_id': assignment_id}

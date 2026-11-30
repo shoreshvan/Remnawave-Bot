@@ -140,7 +140,7 @@ async def _prepare_subscription_summary(
     summary_data['discounted_monthly_additions'] = discounted_monthly_additions
 
     # --- Build display text ---
-    period_display = format_period_description(period_days, db_user.language)
+    period_display = format_period_description(period_days, db_user.language or 'fa')
 
     if settings.is_traffic_fixed():
         if final_traffic_gb == 0:
@@ -155,7 +155,7 @@ async def _prepare_subscription_summary(
         )
 
     # Resolve country display names (still needed for the summary text)
-    countries = await _get_available_countries(db_user.promo_group_id, language=db_user.language)
+    countries = await _get_available_countries(db_user.promo_group_id, language=db_user.language or 'fa')
     selected_country_ids = set(connected_squads)
     selected_countries_names: list[str] = [
         html.escape(country['name']) for country in countries if country['uuid'] in selected_country_ids

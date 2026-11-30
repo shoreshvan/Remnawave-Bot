@@ -30,6 +30,7 @@ from app.services.payment_verification_service import (
     run_manual_check,
 )
 from app.utils.currency_converter import currency_converter
+from app.utils.formatting import format_toman_number
 
 from ..dependencies import get_cabinet_db, get_current_cabinet_user
 from ..schemas.balance import (
@@ -64,7 +65,7 @@ async def get_balance(
     # (user object is from different session in get_current_cabinet_user)
     fresh_user = await get_user_by_id(db, user.id)
     if not fresh_user:
-        raise HTTPException(status_code=404, detail='User not found')
+        raise HTTPException(status_code=404, detail=get_texts(user.language or 'fa').t('CABINET_BALANCE_USER_NOT_FOUND'))
 
     return BalanceResponse(
         balance_kopeks=fresh_user.balance_kopeks,
@@ -74,9 +75,9 @@ async def get_balance(
 
 @router.get('/transactions', response_model=TransactionListResponse)
 async def get_transactions(
-    page: int = Query(1, ge=1, description='Page number'),
-    per_page: int = Query(20, ge=1, le=100, description='Items per page'),
-    type: str | None = Query(None, description='Filter by transaction type'),
+    page: int = Query(1, ge=1, description=get_texts('fa').t('CABINET_BALANCE_PARAM_PAGE')),
+    per_page: int = Query(20, ge=1, le=100, description=get_texts('fa').t('CABINET_BALANCE_PARAM_PER_PAGE')),
+    type: str | None = Query(None, description=get_texts('fa').t('CABINET_BALANCE_PARAM_TYPE_FILTER')),
     user: User = Depends(get_current_cabinet_user),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
@@ -348,7 +349,8 @@ async def create_topup(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=texts.t('CABINET_BALANCE_TOPUP_MIN_AMOUNT', 'Minimum amount is {amount} تومان').format(
-                amount=f'{method.min_amount_kopeks / 100:.2f}'
+                amount=(format_toman_number(method.min_amount_kopeks) if texts.language == 'fa'
+                        else f'{method.min_amount_kopeks / 100:.2f}')
             ),
         )
 
@@ -356,7 +358,8 @@ async def create_topup(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=texts.t('CABINET_BALANCE_TOPUP_MAX_AMOUNT', 'Maximum amount is {amount} تومان').format(
-                amount=f'{method.max_amount_kopeks / 100:.2f}'
+                amount=(format_toman_number(method.max_amount_kopeks) if texts.language == 'fa'
+                        else f'{method.max_amount_kopeks / 100:.2f}')
             ),
         )
 
@@ -1361,7 +1364,7 @@ async def create_topup(
                 user_id=user.id,
                 amount_kopeks=request.amount_kopeks,
                 description=settings.PAYMENT_BALANCE_TEMPLATE.format(
-                    service_name=settings.PAYMENT_SERVICE_NAME,
+                    service_name=settings.get_payment_service_name(texts.language),
                     description=texts.t('PAYMENT_DESCRIPTION_BALANCE_TOPUP', 'شارژ موجودی'),
                 ),
                 language=getattr(user, 'language', None) or 'fa',

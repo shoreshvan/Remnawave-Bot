@@ -11,6 +11,8 @@ from app.database.models import User
 from app.localization.texts import get_texts
 from app.services.payment_method_config_service import (
     DEFAULT_QUICK_AMOUNTS,
+    MAX_QUICK_AMOUNT_KOPEKS,
+    MAX_QUICK_AMOUNTS,
     _get_method_defaults,
     get_all_configs,
     get_all_promo_groups,
@@ -21,11 +23,30 @@ from app.services.payment_method_config_service import (
 )
 
 from ..dependencies import get_cabinet_db, require_permission
+from app.config import settings
 
 
 logger = structlog.get_logger(__name__)
 
 router = APIRouter(prefix='/admin/payment-methods', tags=['Cabinet Admin Payment Methods'])
+
+
+def _payment_validation_error(error: ValueError, language: str = 'fa') -> str:
+    texts = get_texts(language or 'fa')
+    message = str(error)
+    if 'must be a list' in message:
+        return texts.t('PAYMENT_QUICK_LIST_INVALID', 'Quick amounts must be a list')
+    if 'must be integers' in message:
+        return texts.t('PAYMENT_QUICK_INTEGER_REQUIRED', 'Quick amounts must be integers')
+    if 'must be positive' in message:
+        return texts.t('PAYMENT_QUICK_POSITIVE_REQUIRED', 'Quick amounts must be positive')
+    if 'must not exceed' in message:
+        return texts.t('PAYMENT_QUICK_AMOUNT_LIMIT', 'Each quick amount must not exceed {maximum}').format(
+            maximum=settings.format_price(MAX_QUICK_AMOUNT_KOPEKS, round_kopeks=False)
+        )
+    if 'cannot have more than' in message:
+        return texts.t('PAYMENT_QUICK_COUNT_LIMIT', 'At most {maximum} quick amounts are allowed').format(maximum=MAX_QUICK_AMOUNTS)
+    return texts.t('PAYMENT_CONFIG_INVALID', 'Invalid payment method settings')
 
 
 # ============ Schemas ============
@@ -69,7 +90,7 @@ class PaymentMethodConfigUpdateRequest(BaseModel):
     is_enabled: bool | None = None
     display_name: str | None = Field(
         default=None,
-        description=get_texts().t('CABINET_PAYMENT_METHOD_NULL_RESET_DESCRIPTION', 'Null to reset to default'),
+        description=get_texts('fa').t('CABINET_PAYMENT_METHOD_NULL_RESET_DESCRIPTION', 'Null to reset to default'),
     )
     sub_options: dict[str, bool] | None = None
     min_amount_kopeks: int | None = Field(default=None, ge=0)
@@ -82,10 +103,10 @@ class PaymentMethodConfigUpdateRequest(BaseModel):
         if not v:
             return None
         if len(v) > 20:
-            raise ValueError('sub_options cannot have more than 20 keys')
+            raise ValueError(get_texts('fa').t('CABINET_PAYMENT_METHOD_SUB_OPTIONS_TOO_MANY'))
         for key in v:
             if not isinstance(key, str) or len(key) > 50:
-                raise ValueError('sub_options keys must be strings of at most 50 characters')
+                raise ValueError(get_texts('fa').t('CABINET_PAYMENT_METHOD_SUB_OPTIONS_KEY_INVALID'))
         return v
 
     quick_amounts: list[int] | None = None
@@ -94,7 +115,10 @@ class PaymentMethodConfigUpdateRequest(BaseModel):
     @field_validator('quick_amounts')
     @classmethod
     def validate_quick_amounts(cls, v: list[int] | None) -> list[int] | None:
-        return normalize_quick_amounts(v)
+        try:
+            return normalize_quick_amounts(v)
+        except ValueError as error:
+            raise ValueError(_payment_validation_error(error)) from error
 
     first_topup_filter: str | None = Field(default=None, pattern='^(any|yes|no)$')
     promo_group_filter_mode: str | None = Field(default=None, pattern='^(all|selected)$')
@@ -102,7 +126,7 @@ class PaymentMethodConfigUpdateRequest(BaseModel):
     open_url_direct: bool | None = None
     description: str | None = Field(
         default=None,
-        description=get_texts().t('CABINET_PAYMENT_METHOD_NULL_RESET_DESCRIPTION', 'Null to reset to default'),
+        description=get_texts('fa').t('CABINET_PAYMENT_METHOD_NULL_RESET_DESCRIPTION', 'Null to reset to default'),
     )
     # Allow explicitly resetting display_name to null
     reset_display_name: bool = False
@@ -195,7 +219,7 @@ async def get_payment_method(
     if not config:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f'Payment method not found: {method_id}',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_PAYMENT_METHOD_NOT_FOUND', 'Payment method not found: {method_id}').format(method_id=method_id),
         )
     defaults = _get_method_defaults(include_disabled_sub_options=True)
     return _enrich_config(config, defaults)
@@ -272,11 +296,12 @@ async def update_payment_method(
     try:
         config = await update_config(db, method_id, data, promo_group_ids)
     except ValueError as error:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error))
+        logger.warning('Invalid payment method configuration', method_id=method_id, error=str(error))
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=_payment_validation_error(error, getattr(admin, 'language', None) or 'fa')) from error
     if not config:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f'Payment method not found: {method_id}',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_PAYMENT_METHOD_NOT_FOUND', 'Payment method not found: {method_id}').format(method_id=method_id),
         )
 
     logger.info('Admin updated payment method config', admin_id=admin.id, method_id=method_id)

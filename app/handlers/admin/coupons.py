@@ -83,7 +83,8 @@ def _format_batch_card(batch: CouponBatch, counts: dict[str, int], language: str
     if batch.wholesale_price_kopeks > 0:
         total_kopeks = batch.wholesale_price_kopeks * batch.coupons_total
         text += texts.t('ADMIN_COUPONS_UI_FORMAT_BATCH_CARD_002', '💰 Опт: {value1}/шт (итого {value2})\n').format(
-            value1=settings.format_price(batch.wholesale_price_kopeks), value2=settings.format_price(total_kopeks)
+            value1=settings.format_price(batch.wholesale_price_kopeks, round_kopeks=False),
+            value2=settings.format_price(total_kopeks, round_kopeks=False),
         )
 
     text += texts.t(
@@ -255,7 +256,7 @@ async def _render_coupons_menu(
 @error_handler
 async def show_coupons_menu(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext):
     await state.clear()
-    text, keyboard = await _render_coupons_menu(db, db_user.language)
+    text, keyboard = await _render_coupons_menu(db, db_user.language or 'fa')
     await callback.message.edit_text(text, reply_markup=keyboard)
     await callback.answer()
 
@@ -267,7 +268,7 @@ async def handle_coupon_list_page(callback: types.CallbackQuery, db_user: User, 
         page = int(callback.data.split('_')[-1])
     except ValueError:
         page = 1
-    text, keyboard = await _render_coupons_menu(db, db_user.language, page=page)
+    text, keyboard = await _render_coupons_menu(db, db_user.language or 'fa', page=page)
     await callback.message.edit_text(text, reply_markup=keyboard)
     await callback.answer()
 
@@ -275,7 +276,7 @@ async def handle_coupon_list_page(callback: types.CallbackQuery, db_user: User, 
 @admin_required
 @error_handler
 async def start_coupon_batch_creation(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     tariffs = await get_all_active_tariffs(db)
     if not tariffs:
         await callback.answer(
@@ -312,7 +313,7 @@ async def start_coupon_batch_creation(callback: types.CallbackQuery, db_user: Us
 @admin_required
 @error_handler
 async def select_coupon_batch_tariff(callback: types.CallbackQuery, db_user: User, state: FSMContext, db: AsyncSession):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     try:
         tariff_id = int(callback.data.split('_')[-1])
     except ValueError:
@@ -336,7 +337,7 @@ async def select_coupon_batch_tariff(callback: types.CallbackQuery, db_user: Use
             'ADMIN_COUPONS_UI_SELECT_COUPON_BATCH_TARIFF_024',
             '🎟 <b>Создание партии купонов</b>\n\nТариф: {value1}\n\n📅 Введите количество дней подписки на купон (1-{value2}):',
         ).format(value1=html.escape(tariff.name), value2=MAX_PERIOD_DAYS),
-        reply_markup=_cancel_keyboard(db_user.language),
+        reply_markup=_cancel_keyboard(db_user.language or 'fa'),
     )
     await state.set_state(AdminStates.creating_coupon_batch_days)
     await callback.answer()
@@ -345,7 +346,7 @@ async def select_coupon_batch_tariff(callback: types.CallbackQuery, db_user: Use
 @admin_required
 @error_handler
 async def process_coupon_batch_days(message: types.Message, db_user: User, state: FSMContext):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     days = await _read_int(
         message,
         1,
@@ -353,7 +354,7 @@ async def process_coupon_batch_days(message: types.Message, db_user: User, state
         texts.t(
             'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_DAYS_025', '❌ Введите целое число дней от 1 до {value1}'
         ).format(value1=MAX_PERIOD_DAYS),
-        language=db_user.language,
+        language=db_user.language or 'fa',
     )
     if days is None:
         return
@@ -363,7 +364,7 @@ async def process_coupon_batch_days(message: types.Message, db_user: User, state
         texts.t(
             'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_DAYS_026', '🎫 Введите количество купонов в партии (1-{value1}):'
         ).format(value1=MAX_COUPONS_PER_BATCH),
-        reply_markup=_cancel_keyboard(db_user.language),
+        reply_markup=_cancel_keyboard(db_user.language or 'fa'),
     )
     await state.set_state(AdminStates.creating_coupon_batch_count)
 
@@ -371,7 +372,7 @@ async def process_coupon_batch_days(message: types.Message, db_user: User, state
 @admin_required
 @error_handler
 async def process_coupon_batch_count(message: types.Message, db_user: User, state: FSMContext):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     count = await _read_int(
         message,
         1,
@@ -379,7 +380,7 @@ async def process_coupon_batch_count(message: types.Message, db_user: User, stat
         texts.t(
             'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_COUNT_027', '❌ Введите целое число купонов от 1 до {value1}'
         ).format(value1=MAX_COUPONS_PER_BATCH),
-        language=db_user.language,
+        language=db_user.language or 'fa',
     )
     if count is None:
         return
@@ -389,7 +390,7 @@ async def process_coupon_batch_count(message: types.Message, db_user: User, stat
         texts.t(
             'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_COUNT_028', '📌 Введите название партии (например, имя партнёра):'
         ),
-        reply_markup=_cancel_keyboard(db_user.language),
+        reply_markup=_cancel_keyboard(db_user.language or 'fa'),
     )
     await state.set_state(AdminStates.creating_coupon_batch_name)
 
@@ -397,12 +398,12 @@ async def process_coupon_batch_count(message: types.Message, db_user: User, stat
 @admin_required
 @error_handler
 async def process_coupon_batch_name(message: types.Message, db_user: User, state: FSMContext):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     name = (message.text or '').strip()
     if not name or len(name) > 255:
         await message.answer(
             texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_NAME_029', '❌ Название должно быть от 1 до 255 символов'),
-            reply_markup=_cancel_keyboard(db_user.language),
+            reply_markup=_cancel_keyboard(db_user.language or 'fa'),
         )
         return
 
@@ -412,7 +413,7 @@ async def process_coupon_batch_name(message: types.Message, db_user: User, state
             'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_NAME_030',
             '💰 Введите оптовую цену за купон в рублях — только для учёта (0 — не указывать):',
         ),
-        reply_markup=_cancel_keyboard(db_user.language),
+        reply_markup=_cancel_keyboard(db_user.language or 'fa'),
     )
     await state.set_state(AdminStates.creating_coupon_batch_price)
 
@@ -420,7 +421,7 @@ async def process_coupon_batch_name(message: types.Message, db_user: User, state
 @admin_required
 @error_handler
 async def process_coupon_batch_price(message: types.Message, db_user: User, state: FSMContext):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     try:
         rubles = float((message.text or '').strip().replace(',', '.').replace(' ', ''))
     except ValueError:
@@ -428,7 +429,7 @@ async def process_coupon_batch_price(message: types.Message, db_user: User, stat
             texts.t(
                 'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PRICE_031', '❌ Введите цену числом (например, 150 или 99.50)'
             ),
-            reply_markup=_cancel_keyboard(db_user.language),
+            reply_markup=_cancel_keyboard(db_user.language or 'fa'),
         )
         return
     # Inverted range check: also rejects NaN (all comparisons with NaN are False)
@@ -437,7 +438,7 @@ async def process_coupon_batch_price(message: types.Message, db_user: User, stat
             texts.t(
                 'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PRICE_032', '❌ Цена должна быть от 0 до {value1} рублей'
             ).format(value1=MAX_WHOLESALE_PRICE_RUBLES),
-            reply_markup=_cancel_keyboard(db_user.language),
+            reply_markup=_cancel_keyboard(db_user.language or 'fa'),
         )
         return
 
@@ -447,7 +448,7 @@ async def process_coupon_batch_price(message: types.Message, db_user: User, stat
             'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PRICE_033',
             '⏰ Введите срок действия купонов в днях (0 — бессрочно):',
         ),
-        reply_markup=_cancel_keyboard(db_user.language),
+        reply_markup=_cancel_keyboard(db_user.language or 'fa'),
     )
     await state.set_state(AdminStates.creating_coupon_batch_expiry)
 
@@ -455,7 +456,7 @@ async def process_coupon_batch_price(message: types.Message, db_user: User, stat
 @admin_required
 @error_handler
 async def process_coupon_batch_expiry(message: types.Message, db_user: User, state: FSMContext):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     expiry_days = await _read_int(
         message,
         0,
@@ -463,7 +464,7 @@ async def process_coupon_batch_expiry(message: types.Message, db_user: User, sta
         texts.t(
             'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_EXPIRY_034', '❌ Введите число дней от 0 до {value1} (0 — бессрочно)'
         ).format(value1=MAX_PERIOD_DAYS),
-        language=db_user.language,
+        language=db_user.language or 'fa',
     )
     if expiry_days is None:
         return
@@ -474,7 +475,7 @@ async def process_coupon_batch_expiry(message: types.Message, db_user: User, sta
             'ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_EXPIRY_035',
             '👤 Сколько купонов из партии может активировать ОДИН пользователь?\n\n<i>0 — без ограничения. Для раздач и конкурсов ставьте 1, чтобы один человек не забрал всю партию.</i>',
         ),
-        reply_markup=_cancel_keyboard(db_user.language),
+        reply_markup=_cancel_keyboard(db_user.language or 'fa'),
     )
     await state.set_state(AdminStates.creating_coupon_batch_per_user)
 
@@ -482,13 +483,13 @@ async def process_coupon_batch_expiry(message: types.Message, db_user: User, sta
 @admin_required
 @error_handler
 async def process_coupon_batch_per_user(message: types.Message, db_user: User, state: FSMContext):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     max_per_user = await _read_int(
         message,
         0,
         MAX_COUPONS_PER_BATCH,
         texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PER_USER_036', '❌ Введите число от 0 (без ограничения)'),
-        language=db_user.language,
+        language=db_user.language or 'fa',
     )
     if max_per_user is None:
         return
@@ -500,7 +501,7 @@ async def process_coupon_batch_per_user(message: types.Message, db_user: User, s
     price_kopeks = data.get('coupon_price_kopeks', 0)
     price_line = (
         texts.t('ADMIN_COUPONS_UI_PROCESS_COUPON_BATCH_PER_USER_037', '💰 Опт: {value1}/шт\n').format(
-            value1=settings.format_price(price_kopeks)
+            value1=settings.format_price(price_kopeks, round_kopeks=False)
         )
         if price_kopeks > 0
         else ''
@@ -560,7 +561,7 @@ async def confirm_coupon_batch_creation(
     # Synchronous double-submit guard: the check+add run with no await between
     # them, so two concurrently-dispatched taps can't both pass (the FSM
     # check→clear below is not atomic on its own).
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     if db_user.id in _batch_creation_in_progress:
         await callback.answer(
             texts.t('ADMIN_COUPONS_UI_CONFIRM_COUPON_BATCH_CREATION_045', '⏳ Партия уже создаётся, подождите'),
@@ -634,8 +635,8 @@ async def confirm_coupon_batch_creation(
             created_by=db_user.id,
         )
 
-        await _show_batch_card(callback, db, batch, language=db_user.language)
-        await _send_batch_links_file(callback, db, batch, language=db_user.language)
+        await _show_batch_card(callback, db, batch, language=db_user.language or 'fa')
+        await _send_batch_links_file(callback, db, batch, language=db_user.language or 'fa')
         await callback.answer(texts.t('ADMIN_COUPONS_UI_CONFIRM_COUPON_BATCH_CREATION_049', '✅ Партия создана'))
     finally:
         _batch_creation_in_progress.discard(db_user.id)
@@ -644,10 +645,10 @@ async def confirm_coupon_batch_creation(
 @admin_required
 @error_handler
 async def show_coupon_batch(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
-    batch = await _load_batch(callback, db, language=db_user.language)
+    batch = await _load_batch(callback, db, language=db_user.language or 'fa')
     if batch is None:
         return
-    await _show_batch_card(callback, db, batch, language=db_user.language)
+    await _show_batch_card(callback, db, batch, language=db_user.language or 'fa')
     await callback.answer()
 
 
@@ -688,18 +689,18 @@ async def _send_batch_links_file(
 @admin_required
 @error_handler
 async def export_coupon_batch(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
-    batch = await _load_batch(callback, db, language=db_user.language)
+    batch = await _load_batch(callback, db, language=db_user.language or 'fa')
     if batch is None:
         return
-    if await _send_batch_links_file(callback, db, batch, language=db_user.language):
+    if await _send_batch_links_file(callback, db, batch, language=db_user.language or 'fa'):
         await callback.answer()
 
 
 @admin_required
 @error_handler
 async def ask_revoke_coupon_batch(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
-    texts = get_texts(db_user.language)
-    batch = await _load_batch(callback, db, language=db_user.language)
+    texts = get_texts(db_user.language or 'fa')
+    batch = await _load_batch(callback, db, language=db_user.language or 'fa')
     if batch is None:
         return
 
@@ -734,8 +735,8 @@ async def ask_revoke_coupon_batch(callback: types.CallbackQuery, db_user: User, 
 @admin_required
 @error_handler
 async def confirm_revoke_coupon_batch(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
-    texts = get_texts(db_user.language)
-    batch = await _load_batch(callback, db, language=db_user.language)
+    texts = get_texts(db_user.language or 'fa')
+    batch = await _load_batch(callback, db, language=db_user.language or 'fa')
     if batch is None:
         return
 
@@ -747,7 +748,7 @@ async def confirm_revoke_coupon_batch(callback: types.CallbackQuery, db_user: Us
         admin_id=db_user.id,
     )
 
-    await _show_batch_card(callback, db, batch, language=db_user.language)
+    await _show_batch_card(callback, db, batch, language=db_user.language or 'fa')
     await callback.answer(
         texts.t('ADMIN_COUPONS_UI_CONFIRM_REVOKE_COUPON_BATCH_055', '⛔ Отозвано купонов: {value1}').format(
             value1=revoked_count
@@ -758,8 +759,8 @@ async def confirm_revoke_coupon_batch(callback: types.CallbackQuery, db_user: Us
 @admin_required
 @error_handler
 async def ask_delete_coupon_batch(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
-    texts = get_texts(db_user.language)
-    batch = await _load_batch(callback, db, language=db_user.language)
+    texts = get_texts(db_user.language or 'fa')
+    batch = await _load_batch(callback, db, language=db_user.language or 'fa')
     if batch is None:
         return
 
@@ -802,8 +803,8 @@ async def ask_delete_coupon_batch(callback: types.CallbackQuery, db_user: User, 
 @admin_required
 @error_handler
 async def confirm_delete_coupon_batch(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
-    texts = get_texts(db_user.language)
-    batch = await _load_batch(callback, db, language=db_user.language)
+    texts = get_texts(db_user.language or 'fa')
+    batch = await _load_batch(callback, db, language=db_user.language or 'fa')
     if batch is None:
         return
 

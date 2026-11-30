@@ -55,7 +55,7 @@ async def _create_hooshpay_payment_and_respond(
 
     payment_service = PaymentService()
     description = settings.PAYMENT_BALANCE_TEMPLATE.format(
-        service_name=settings.PAYMENT_SERVICE_NAME,
+        service_name=settings.get_payment_service_name(texts.language),
         description=texts.t('PAYMENT_DESCRIPTION_BALANCE_TOPUP', 'Пополнение баланса'),
     )
 
@@ -149,7 +149,7 @@ async def process_hooshpay_payment_amount(
     if amount_kopeks < min_amount:
         await message.answer(
             texts.t('PAYMENT_AMOUNT_TOO_LOW', 'Минимальная сумма пополнения: {min_amount} تومان').format(
-                min_amount=min_amount // 100
+                min_amount=format_toman_number(min_amount)
             ),
             reply_markup=get_back_keyboard(db_user.language or 'fa'),
             parse_mode='HTML',
@@ -159,7 +159,7 @@ async def process_hooshpay_payment_amount(
     if amount_kopeks > max_amount:
         await message.answer(
             texts.t('PAYMENT_AMOUNT_TOO_HIGH', 'Максимальная сумма пополнения: {max_amount} تومان').format(
-                max_amount=max_amount // 100
+                max_amount=format_toman_number(max_amount)
             ),
             reply_markup=get_back_keyboard(db_user.language or 'fa'),
             parse_mode='HTML',
@@ -213,8 +213,8 @@ async def start_hooshpay_topup(
     await state.set_state(BalanceStates.waiting_for_amount)
     await state.update_data(payment_method='hooshpay')
 
-    min_amount = settings.HOOSHPAY_MIN_AMOUNT_KOPEKS // 100
-    max_amount = settings.HOOSHPAY_MAX_AMOUNT_KOPEKS // 100
+    min_amount = settings.HOOSHPAY_MIN_AMOUNT_KOPEKS
+    max_amount = settings.HOOSHPAY_MAX_AMOUNT_KOPEKS
 
     display_name = settings.get_hooshpay_display_name()
     keyboard = await get_topup_amount_keyboard('hooshpay', db_user.language or 'fa')
@@ -228,8 +228,8 @@ async def start_hooshpay_topup(
             'حداکثر: {max_amount} تومان',
         ).format(
             name=display_name,
-            min_amount=f'{min_amount:,}'.replace(',', '٬'),
-            max_amount=f'{max_amount:,}'.replace(',', '٬'),
+            min_amount=format_toman_number(min_amount),
+            max_amount=format_toman_number(max_amount),
         ),
         parse_mode='HTML',
         reply_markup=keyboard,

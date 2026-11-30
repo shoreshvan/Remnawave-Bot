@@ -99,6 +99,30 @@ def _db_returning(value):
 
 class TestValidation:
     @pytest.mark.asyncio
+    @pytest.mark.parametrize('level', [0, 9999])
+    async def test_invalid_level_shows_persian_range(self, wired, level):
+        from app.cabinet.routes import admin_partners
+        from app.cabinet.schemas.referral import ReferralRewardLevelUpdateRequest
+
+        with pytest.raises(HTTPException) as exc:
+            await admin_partners.upsert_referral_level(level, ReferralRewardLevelUpdateRequest(),
+                                                       admin=SimpleNamespace(id=1, language='fa'), db=_db_returning(None))
+        assert exc.value.status_code == 400 and 'شماره سطح' in exc.value.detail
+        assert str(admin_partners.MAX_SUPPORTED_LEVEL) in exc.value.detail
+        assert not wired['saved']
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(('field', 'label'), [('referrer_tariff_id', 'دعوت‌کننده'), ('referee_tariff_id', 'دعوت‌شده')])
+    async def test_unknown_tariff_uses_persian_field_name(self, wired, field, label):
+        from app.cabinet.routes import admin_partners
+        from app.cabinet.schemas.referral import ReferralRewardLevelUpdateRequest
+
+        with pytest.raises(HTTPException) as exc:
+            await admin_partners.upsert_referral_level(1, ReferralRewardLevelUpdateRequest(**{field: 999}),
+                                                       admin=SimpleNamespace(id=1, language='fa'), db=_db_returning(None))
+        assert label in exc.value.detail and field not in exc.value.detail
+
+    @pytest.mark.asyncio
     async def test_unknown_reward_mode_rejected(self, wired):
         from app.cabinet.routes import admin_partners
         from app.cabinet.schemas.referral import ReferralRewardLevelUpdateRequest

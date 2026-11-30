@@ -1,4 +1,5 @@
 import hmac
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
@@ -7,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.database.crud.nowpayments import get_nowpayments_payment_by_order_id
 from app.database.database import get_db
+from app.localization.texts import get_texts
 from app.utils.payment_result_token import payment_result_token
 
 
@@ -21,7 +23,7 @@ def payment_result_data(payment):
         'credited': credited,
         'invoice': payment.invoice_id or payment.order_id,
         'transaction': str(payment.transaction_id) if credited else None,
-        'amount_toman': str(payment.amount_kopeks // 100),
+        'amount_toman': str(Decimal(payment.amount_kopeks) / 100),
         'created_at': payment.created_at.isoformat() if payment.created_at else None,
         'paid_at': payment.paid_at.isoformat() if credited and payment.paid_at else None,
         'pay_currency': payment.pay_currency,
@@ -35,17 +37,18 @@ def payment_result_data(payment):
 def create_payment_result_router():
     router = APIRouter()
 
-    @router.get(settings.NOWPAYMENTS_RESULT_PATH.rstrip('/') + '/status')
+    @router.get(settings.NOWPAYMENTS_RESULT_PATH.rstrip('/') + '/status',
+                summary='وضعیت پرداخت', description='نمایش وضعیت پرداخت با لینک معتبر.')
     async def result_status(
         invoice: str = Query(min_length=1, max_length=128),
         token: str = Query(min_length=32, max_length=32),
         db: AsyncSession = Depends(get_db),
     ):
         if not hmac.compare_digest(token, payment_result_token(invoice)):
-            raise HTTPException(status_code=404, detail='Payment not found')
+            raise HTTPException(status_code=404, detail=get_texts('fa').t('CABINET_ADMIN_PAYMENTS_NOT_FOUND'))
         payment = await get_nowpayments_payment_by_order_id(db, invoice)
         if not payment:
-            raise HTTPException(status_code=404, detail='Payment not found')
+            raise HTTPException(status_code=404, detail=get_texts('fa').t('CABINET_ADMIN_PAYMENTS_NOT_FOUND'))
         return JSONResponse(payment_result_data(payment), headers={'Cache-Control': 'no-store'})
 
     return router

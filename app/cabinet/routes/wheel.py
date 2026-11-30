@@ -34,10 +34,11 @@ from app.services.wheel_service import wheel_service
 
 logger = structlog.get_logger(__name__)
 
-router = APIRouter(prefix='/wheel', tags=['Fortune Wheel'])
+router = APIRouter(prefix='/wheel', tags=['گردونه شانس'])
 
 
-@router.get('/config', response_model=WheelConfigResponse)
+@router.get('/config', response_model=WheelConfigResponse, summary='تنظیمات گردونه شانس',
+            description='نمایش تنظیمات، جوایز و وضعیت دسترسی کاربر به گردونه.')
 async def get_wheel_config(
     user: User = Depends(get_current_cabinet_user),
     db: AsyncSession = Depends(get_cabinet_db),
@@ -108,7 +109,8 @@ async def get_wheel_config(
     )
 
 
-@router.get('/availability', response_model=SpinAvailabilityResponse)
+@router.get('/availability', response_model=SpinAvailabilityResponse, summary='بررسی امکان چرخش',
+            description='بررسی محدودیت‌ها و روش‌های پرداخت گردونه.')
 async def check_spin_availability(
     user: User = Depends(get_current_cabinet_user),
     db: AsyncSession = Depends(get_cabinet_db),
@@ -129,7 +131,8 @@ async def check_spin_availability(
     )
 
 
-@router.post('/spin', response_model=SpinResultResponse)
+@router.post('/spin', response_model=SpinResultResponse, summary='چرخاندن گردونه',
+             description='انجام چرخش و نمایش نتیجه و جایزه.')
 async def spin_wheel(
     request: SpinRequest,
     user: User = Depends(get_current_cabinet_user),
@@ -160,7 +163,8 @@ async def spin_wheel(
     )
 
 
-@router.get('/history', response_model=SpinHistoryResponse)
+@router.get('/history', response_model=SpinHistoryResponse, summary='تاریخچه گردونه',
+            description='فهرست چرخش‌ها و جوایز کاربر.')
 async def get_spin_history(
     page: int = 1,
     per_page: int = 20,
@@ -213,13 +217,14 @@ async def get_spin_history(
 
 
 class StarsInvoiceResponse(BaseModel):
-    """Ответ с ссылкой на Stars invoice."""
+    """لینک فاکتور Stars و مبلغ پرداخت."""
 
     invoice_url: str
     stars_amount: int
 
 
-@router.post('/stars-invoice', response_model=StarsInvoiceResponse)
+@router.post('/stars-invoice', response_model=StarsInvoiceResponse, summary='ساخت فاکتور Stars',
+             description='ساخت فاکتور پرداخت چرخش گردونه با Stars.')
 async def create_stars_invoice(
     user: User = Depends(get_current_cabinet_user),
     db: AsyncSession = Depends(get_cabinet_db),
@@ -229,17 +234,18 @@ async def create_stars_invoice(
     Используется в Telegram Mini App для прямой оплаты Stars.
     """
     config = await get_or_create_wheel_config(db)
+    texts = get_texts(getattr(user, 'language', None) or 'fa')
 
     if not config.is_enabled:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='Колесо удачи недоступно',
+            detail=texts.t('CABINET_WHEEL_UNAVAILABLE', 'Колесо удачи недоступно'),
         )
 
     if not config.spin_cost_stars_enabled or not config.spin_cost_stars:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='Оплата Stars не включена',
+            detail=texts.t('CABINET_WHEEL_STARS_PAYMENT_DISABLED', 'Оплата Stars не включена'),
         )
 
     # Проверяем наличие активной подписки (multi-tariff aware)
@@ -261,7 +267,7 @@ async def create_stars_invoice(
     if not subscription or not subscription.is_active:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='Для использования колеса необходима активная подписка',
+            detail=texts.t('CABINET_WHEEL_SUBSCRIPTION_REQUIRED', 'Для использования колеса необходима активная подписка'),
         )
 
     # Проверяем лимит спинов
@@ -269,7 +275,7 @@ async def create_stars_invoice(
     if config.daily_spin_limit > 0 and spins_today >= config.daily_spin_limit:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='Достигнут дневной лимит спинов',
+            detail=texts.t('CABINET_WHEEL_DAILY_LIMIT_REACHED', 'Достигнут дневной лимит спинов'),
         )
 
     # Проверяем наличие призов
@@ -277,7 +283,7 @@ async def create_stars_invoice(
     if not prizes:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='Призы не настроены',
+            detail=texts.t('CABINET_WHEEL_NO_PRIZES', 'Призы не настроены'),
         )
 
     stars_amount = config.spin_cost_stars
@@ -291,7 +297,6 @@ async def create_stars_invoice(
         from app.bot_factory import create_bot
 
         async with create_bot() as bot:
-            texts = get_texts(getattr(user, 'language', None) or settings.DEFAULT_LANGUAGE)
             invoice_url = await bot.create_invoice_link(
                 title=texts.t('STARS_WHEEL_TITLE', 'Колесо удачи'),
                 description=texts.t('STARS_WHEEL_DESCRIPTION', 'Спин колеса удачи ({stars} ⭐)').format(
@@ -314,5 +319,5 @@ async def create_stars_invoice(
         logger.error('Error creating invoice', error=e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail='Ошибка создания инвойса',
+            detail=texts.t('CABINET_WHEEL_INVOICE_ERROR', 'Ошибка создания инвойса'),
         )

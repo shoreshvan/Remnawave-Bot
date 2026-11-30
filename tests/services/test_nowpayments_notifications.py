@@ -52,7 +52,7 @@ async def test_underpayment_admin_message_is_persian_without_fallback(persian, m
 
     payment = SimpleNamespace(id=1, order_id='np1_test', user_id=7,
         status='pending', is_paid=False, processed_events=[],
-        nowpayments_payment_id='123', amount_kopeks=5000000)
+        nowpayments_payment_id='123', amount_kopeks=5000025)
     monkeypatch.setattr(crud, 'get_nowpayments_payment_by_order_id', AsyncMock(return_value=payment))
     monkeypatch.setattr(crud, 'get_nowpayments_payment_by_id_for_update', AsyncMock(return_value=payment))
     monkeypatch.setattr(crud, 'update_nowpayments_payment_status', AsyncMock())
@@ -68,7 +68,7 @@ async def test_underpayment_admin_message_is_persian_without_fallback(persian, m
     assert await service.process_nowpayments_callback(SimpleNamespace(commit=AsyncMock()), payload)
     message = admin.await_args.kwargs['text']
     assert 'پرداخت ناقص؛ نیازمند بررسی' in message
-    assert settings.format_price(5000000) in message
+    assert settings.format_price(5000025, round_kopeks=False) in message
     assert 'مبلغ واریزی: 0.1 ton' in message
     assert 'شناسهٔ کاربر: 7' in message
     assert service.bot.send_message.await_args.args[1] == persian.t('NOWPAYMENTS_UNDERPAID_REVIEW')

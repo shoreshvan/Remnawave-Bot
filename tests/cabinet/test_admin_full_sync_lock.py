@@ -14,11 +14,11 @@ from app.cabinet.routes import admin_remnawave
 
 @pytest.mark.asyncio
 async def test_full_sync_route_answers_409_while_another_run_is_in_progress(monkeypatch):
-    monkeypatch.setattr(admin_remnawave, '_get_service', lambda: SimpleNamespace(is_configured=True))
+    monkeypatch.setattr(admin_remnawave, '_get_service', lambda *args: SimpleNamespace(is_configured=True))
     monkeypatch.setattr(sync_mod, 'perform_full_sync', AsyncMock(side_effect=sync_mod.FullSyncAlreadyRunning()))
 
     with pytest.raises(HTTPException) as exc:
         await admin_remnawave.sync_full(admin=SimpleNamespace(telegram_id=1), db=AsyncMock())
 
     assert exc.value.status_code == 409
-    assert 'уже выполняется' in exc.value.detail
+    assert 'در حال اجراست' in exc.value.detail

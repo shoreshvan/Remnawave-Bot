@@ -5992,7 +5992,10 @@ async def admin_buy_subscription_execute(callback: types.CallbackQuery, db_user:
             db,
             target_user,
             price_kopeks,
-            f'Покупка подписки на {period_days} дней (администратор)',
+            get_texts(getattr(target_user, 'language', None) or 'fa').t(
+                'SUBSCRIPTION_ADMIN_PURCHASE_TRANSACTION_DESCRIPTION',
+                'Покупка подписки на {days} дней (администратор)',
+            ).format(days=period_days),
             mark_as_paid_subscription=True,
             commit=False,
         )
@@ -6045,12 +6048,16 @@ async def admin_buy_subscription_execute(callback: types.CallbackQuery, db_user:
 
             from app.database.crud.transaction import create_transaction, emit_transaction_side_effects
 
+            transaction_description = get_texts(getattr(target_user, 'language', None) or 'fa').t(
+                'SUBSCRIPTION_ADMIN_RENEWAL_TRANSACTION_DESCRIPTION',
+                'Продление подписки на {days} дней (администратор)',
+            ).format(days=period_days)
             transaction = await create_transaction(
                 db=db,
                 user_id=target_user.id,
                 type=TransactionType.SUBSCRIPTION_PAYMENT,
                 amount_kopeks=price_kopeks,
-                description=f'Продление подписки на {period_days} дней (администратор)',
+                description=transaction_description,
                 commit=False,
             )
             if managed_purchase:
@@ -6074,7 +6081,7 @@ async def admin_buy_subscription_execute(callback: types.CallbackQuery, db_user:
                 user_id=user_id,
                 type=TransactionType.SUBSCRIPTION_PAYMENT,
                 payment_method=PaymentMethod.BALANCE,
-                description=f'Продление подписки на {period_days} дней (администратор)',
+                description=transaction_description,
             )
 
             try:

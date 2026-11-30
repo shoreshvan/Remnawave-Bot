@@ -11,6 +11,7 @@ from app.config import settings
 from app.services.payment.nowpayments import NowpaymentsPaymentMixin
 from app.utils.payment_result_token import payment_result_token
 from app.webserver import payment_result as result
+from tests.fixtures.persian import persian  # noqa: F401
 
 
 @pytest.fixture
@@ -60,6 +61,27 @@ def test_success_requires_recorded_transaction(payment):
     assert result.payment_result_data(payment)['status'] == 'processing'
     payment.transaction_id = 88
     assert result.payment_result_data(payment)['credited'] is True
+
+
+@pytest.mark.parametrize(('amount', 'expected'), [(200000, '2000'), (200050, '2000.5'), (200025, '2000.25')])
+def test_result_keeps_exact_toman_without_extra_zeroes(payment, amount, expected):
+    payment.amount_kopeks = amount
+    assert result.payment_result_data(payment)['amount_toman'] == expected
+
+
+@pytest.mark.asyncio
+async def test_invalid_result_link_returns_persian_error(persian, monkeypatch):
+    app = FastAPI()
+    app.include_router(result.create_payment_result_router())
+    app.dependency_overrides[result.get_db] = lambda: object()
+    lookup = AsyncMock()
+    monkeypatch.setattr(result, 'get_nowpayments_payment_by_order_id', lookup)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        response = await client.get(settings.NOWPAYMENTS_RESULT_PATH + '/status',
+                                    params={'invoice': 'np-test', 'token': '0' * 32})
+    assert response.status_code == 404
+    assert response.json()['detail'] == persian.t('CABINET_ADMIN_PAYMENTS_NOT_FOUND')
+    lookup.assert_not_awaited()
 
 
 def test_short_redirect_has_token_and_no_fake_display_data(monkeypatch):

@@ -508,6 +508,14 @@ async def upsert_referral_level(
     texts = get_texts(getattr(admin, 'language', None) or 'fa')
     values = request.model_dump(exclude_unset=True)
 
+    if level < 1 or level > MAX_SUPPORTED_LEVEL:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=texts.t('CABINET_PARTNERS_LEVEL_RANGE', 'Level must be between 1 and {maximum}').format(
+                maximum=MAX_SUPPORTED_LEVEL
+            ),
+        )
+
     if 'reward_mode' in values and values['reward_mode'] not in {mode.value for mode in ReferralRewardMode}:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -527,14 +535,19 @@ async def upsert_referral_level(
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=texts.t('CABINET_PARTNERS_UNKNOWN_TARIFF_FOR_FIELD', 'Unknown tariff for {field}').format(
-                        field=field,
+                        field=(texts.t('CABINET_PARTNERS_REFERRER_TARIFF', 'inviter') if field == 'referrer_tariff_id'
+                               else texts.t('CABINET_PARTNERS_REFEREE_TARIFF', 'invited user')),
                     ),
                 )
 
     try:
         await upsert_reward_level(db, level, **values)
     except ValueError as error:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
+        logger.warning('Invalid referral level values', level=level, error=str(error))
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=texts.t('CABINET_PARTNERS_LEVEL_INVALID_VALUES', 'Invalid referral level values'),
+        ) from error
 
     logger.info('Правило реферального уровня обновлено из кабинета', admin_id=admin.id, level=level)
     return await _levels_payload(db)

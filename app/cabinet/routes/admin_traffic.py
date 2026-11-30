@@ -35,7 +35,7 @@ from ..schemas.traffic import (
 
 logger = structlog.get_logger(__name__)
 
-router = APIRouter(prefix='/admin/traffic', tags=['Admin Traffic'])
+router = APIRouter(prefix='/admin/traffic', tags=['مدیریت ترافیک'])
 
 _ALLOWED_PERIODS = frozenset({1, 3, 7, 14, 30})
 
@@ -54,12 +54,39 @@ def _get_status(sub) -> str | None:
     return sub.actual_status
 
 
-def _validate_period(period: int) -> None:
+def _validate_period(period: int, language: str = 'fa') -> None:
     if period not in _ALLOWED_PERIODS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f'Period must be one of: {sorted(_ALLOWED_PERIODS)}',
+            detail=get_texts(language).t('CABINET_TRAFFIC_INVALID_PERIOD', 'Period must be one of: {periods}').format(
+                periods=', '.join(map(str, sorted(_ALLOWED_PERIODS)))
+            ),
         )
+
+
+def _localize_traffic_csv_row(row: dict, texts) -> dict:
+    headers = {
+        'User ID': 'USER_ID', 'Telegram ID': 'TELEGRAM_ID', 'Username': 'USERNAME', 'Email': 'EMAIL',
+        'Full Name': 'NAME', 'Tariff': 'TARIFF', 'Status': 'STATUS', 'Traffic Limit (GB)': 'TRAFFIC_LIMIT',
+        'Device Limit': 'DEVICE_LIMIT', 'Connected Devices': 'CONNECTED_DEVICES', 'Total Spent (RUB)': 'TOTAL_SPENT',
+        'Sub Start': 'START', 'Sub End': 'END', 'Last Node': 'LAST_NODE', 'Total (bytes)': 'TOTAL_BYTES',
+        'Total (GB)': 'TOTAL_GB', 'Total GB/day': 'DAILY_GB', 'Risk Level': 'RISK', 'Risk Ratio': 'RISK_RATIO',
+        'Risk GB/day': 'RISK_DAILY_GB',
+    }
+    statuses = {'active': 'ACTIVE', 'trial': 'TRIAL', 'expired': 'EXPIRED', 'disabled': 'DISABLED',
+                'limited': 'LIMITED', 'pending': 'PENDING'}
+    risks = {'low': 'LOW', 'medium': 'MEDIUM', 'high': 'HIGH', 'critical': 'CRITICAL'}
+    localized = {}
+    for key, value in row.items():
+        if key == 'Status' and value:
+            value = texts.t('CABINET_TRAFFIC_CSV_STATUS_' + statuses.get(str(value).lower(), 'UNKNOWN'))
+        elif key == 'Risk Level':
+            value = texts.t('CABINET_TRAFFIC_CSV_RISK_' + risks.get(str(value).lower(), 'UNKNOWN'))
+        label = texts.t('CABINET_TRAFFIC_CSV_HEADER_' + headers[key]) if key in headers else key
+        if key not in headers and key.endswith(' (bytes)'):
+            label = texts.t('CABINET_TRAFFIC_CSV_NODE_BYTES').format(node=key[:-8])
+        localized[label] = value
+    return localized
 
 
 async def _aggregate_traffic(
@@ -320,7 +347,8 @@ def _build_traffic_items(
     return items
 
 
-@router.get('', response_model=TrafficUsageResponse)
+@router.get('', response_model=TrafficUsageResponse, summary='مصرف ترافیک کاربران',
+            description='نمایش مصرف کاربران به تفکیک نود در بازه انتخاب‌شده.')
 async def get_traffic_usage(
     admin: User = Depends(require_permission('traffic:read')),
     db: AsyncSession = Depends(get_cabinet_db),
@@ -337,7 +365,7 @@ async def get_traffic_usage(
     end_date: str = Query('', max_length=10),
 ):
     """Get paginated per-user traffic usage by node."""
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     # Determine date range: custom dates or period-based
     if start_date.strip() and end_date.strip():
         try:
@@ -368,7 +396,7 @@ async def get_traffic_usage(
         end_str = end_dt.strftime('%Y-%m-%dT%H:%M:%SZ')
         effective_period = (end_dt - start_dt).days or 1
     else:
-        _validate_period(period)
+        _validate_period(period, admin.language or 'fa')
         start_str, end_str = _compute_date_range(period)
         effective_period = period
 
@@ -601,7 +629,8 @@ async def _build_enrichment(
     return enrichment, panel_degraded
 
 
-@router.get('/enrichment', response_model=TrafficEnrichmentResponse)
+@router.get('/enrichment', response_model=TrafficEnrichmentResponse, summary='جزئیات مصرف کاربران',
+            description='دریافت اطلاعات تکمیلی کاربران برای گزارش مصرف.')
 async def get_traffic_enrichment(
     admin: User = Depends(require_permission('traffic:read')),
     db: AsyncSession = Depends(get_cabinet_db),
@@ -636,14 +665,15 @@ async def get_traffic_enrichment(
         return TrafficEnrichmentResponse(data=enrichment)
 
 
-@router.post('/export-csv', response_model=ExportCsvResponse)
+@router.post('/export-csv', response_model=ExportCsvResponse, summary='دریافت گزارش ترافیک',
+             description='ساخت گزارش CSV و ارسال آن به تلگرام ادمین.')
 async def export_traffic_csv(
     request: ExportCsvRequest,
     admin: User = Depends(require_permission('traffic:export')),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Generate CSV with traffic usage and send to admin's Telegram DM."""
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     if not admin.telegram_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -679,6 +709,9 @@ async def export_traffic_csv(
         start_str = start_dt.strftime('%Y-%m-%dT%H:%M:%SZ')
         end_str = end_dt.strftime('%Y-%m-%dT%H:%M:%SZ')
         period_label = f'{request.start_date}_{request.end_date}'
+        display_period = texts.t('CABINET_TRAFFIC_CSV_DATE_RANGE', '{start} to {end}').format(
+            start=request.start_date, end=request.end_date
+        )
         # Длину периода считаем здесь же, где разобрали даты. Раньше она
         # вычислялась ниже под ПОВТОРНЫМ `if request.start_date and
         # request.end_date`, то есть start_dt/end_dt читались за 60 строк от
@@ -686,9 +719,10 @@ async def export_traffic_csv(
         # условия — UnboundLocalError и 500 на выгрузке CSV.
         period_days = max((end_dt - start_dt).days, 1)
     else:
-        _validate_period(request.period)
+        _validate_period(request.period, admin.language or 'fa')
         start_str, end_str = _compute_date_range(request.period)
         period_label = f'{request.period}d'
+        display_period = texts.t('CABINET_TRAFFIC_CSV_PERIOD_DAYS', '{days} days').format(days=request.period)
         period_days = request.period
 
     user_map = await _load_user_map(db)
@@ -746,7 +780,12 @@ async def export_traffic_csv(
         # Enrichment columns
         enr = enrichment.get(item.user_id)
         row['Connected Devices'] = enr.devices_connected if enr else 0
-        row['Total Spent (RUB)'] = round(enr.total_spent_kopeks / 100, 2) if enr else 0
+        if texts.language == 'fa':
+            from decimal import Decimal
+
+            row['Total Spent (RUB)'] = str(Decimal(enr.total_spent_kopeks if enr else 0) / 100)
+        else:
+            row['Total Spent (RUB)'] = round(enr.total_spent_kopeks / 100, 2) if enr else 0
         row['Sub Start'] = enr.subscription_start_date or '' if enr else ''
         row['Sub End'] = enr.subscription_end_date or '' if enr else ''
         row['Last Node'] = enr.last_node_name or '' if enr else ''
@@ -786,7 +825,7 @@ async def export_traffic_csv(
             row['Risk Ratio'] = round(ratio, 3)
             row['Risk GB/day'] = round(daily_total if total_ratio >= max_node_ratio else worst_node_daily, 4)
 
-        rows.append(row)
+        rows.append(_localize_traffic_csv_row(row, texts) if texts.language == 'fa' else row)
 
     # Generate CSV
     output = io.StringIO()
@@ -807,7 +846,7 @@ async def export_traffic_csv(
                 document=BufferedInputFile(csv_bytes, filename=filename),
                 caption=texts.t(
                     'CABINET_TRAFFIC_CSV_CAPTION', 'Traffic usage report ({period_label})\nUsers: {count}'
-                ).format(period_label=period_label, count=len(rows)),
+                ).format(period_label=display_period, count=len(rows)),
             )
     except Exception:
         logger.error('Failed to send CSV to admin', telegram_id=admin.telegram_id, exc_info=True)

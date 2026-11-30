@@ -178,14 +178,16 @@ MAX_SETTINGS_VALUE_LEN = 200
 def _validate_settings(v: dict) -> dict:
     """Validate settings dict: flat structure, bounded size, no nested objects."""
     if len(v) > MAX_SETTINGS_KEYS:
-        raise ValueError(f'Settings must have at most {MAX_SETTINGS_KEYS} keys')
+        raise ValueError(get_texts('fa').t('CABINET_BRANDING_SETTINGS_MAX_KEYS').format(count=MAX_SETTINGS_KEYS))
     for key, val in v.items():
         if not isinstance(key, str) or len(key) > 50:
-            raise ValueError('Setting keys must be strings under 50 characters')
+            raise ValueError(get_texts('fa').t('CABINET_BRANDING_SETTINGS_KEY_INVALID'))
         if isinstance(val, dict | list):
-            raise ValueError('Nested objects/arrays not allowed in settings')
+            raise ValueError(get_texts('fa').t('CABINET_BRANDING_SETTINGS_NESTED_INVALID'))
         if isinstance(val, str) and len(val) > MAX_SETTINGS_VALUE_LEN:
-            raise ValueError(f'String setting values must be under {MAX_SETTINGS_VALUE_LEN} characters')
+            raise ValueError(get_texts('fa').t('CABINET_BRANDING_SETTINGS_VALUE_TOO_LONG').format(
+                count=MAX_SETTINGS_VALUE_LEN
+            ))
     return v
 
 
@@ -468,7 +470,7 @@ async def get_logo():
     logo_path = get_logo_path()
 
     if logo_path is None or not await asyncio.to_thread(logo_path.exists):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='No custom logo set')
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=get_texts('fa').t('CABINET_BRANDING_LOGO_NOT_SET'))
 
     return _logo_file_response(logo_path, max_age=_LOGO_MAX_AGE_SECONDS)
 
@@ -636,7 +638,7 @@ async def get_web_manifest(
 
 async def _app_icon_response(size: int, *, maskable: bool, db: AsyncSession) -> Response:
     if size not in app_icon.APP_ICON_SIZES:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Unsupported icon size')
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=get_texts('fa').t('CABINET_BRANDING_ICON_SIZE_UNSUPPORTED'))
 
     name = await _resolve_branding_name(db)
     background, accent = await _resolve_manifest_colors(db)
@@ -687,7 +689,7 @@ async def get_bot_logo():
     logo_path = Path(settings.LOGO_FILE)
 
     if not settings.LOGO_FILE or not await asyncio.to_thread(logo_path.is_file):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Bot logo is not configured')
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=get_texts('fa').t('CABINET_BRANDING_BOT_LOGO_NOT_SET'))
 
     suffix = logo_path.suffix.lower()
     media_types = {
@@ -740,7 +742,7 @@ async def upload_bot_start_video(
     меню уходит по нему мгновенно и без повторной загрузки (тот же приём, что
     в ``/cabinet/media/upload``). Сам файл у нас не хранится.
     """
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     content_type = (file.content_type or '').lower()
     if not content_type.startswith('video/'):
         raise HTTPException(
@@ -832,7 +834,7 @@ async def update_branding_name(
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Update the project name. Admin only. Empty name allowed (logo only mode)."""
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     name = payload.name.strip() if payload.name else ''
 
     if len(name) > 50:
@@ -864,7 +866,7 @@ async def upload_logo(
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Upload a custom logo. Admin only."""
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     # Validate content type
     if file.content_type not in ALLOWED_CONTENT_TYPES:
         raise HTTPException(
@@ -1003,7 +1005,7 @@ async def update_theme_colors(
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Update theme colors. Admin only. Partial update supported."""
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     # Get current colors
     colors_json = await get_setting_value(db, THEME_COLORS_KEY)
     current_colors = DEFAULT_THEME_COLORS.copy()
@@ -1083,7 +1085,7 @@ async def update_enabled_themes(
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Update which themes are enabled. Admin only. At least one theme must be enabled."""
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     # Get current settings
     themes_json = await get_setting_value(db, ENABLED_THEMES_KEY)
     current_themes = DEFAULT_ENABLED_THEMES.copy()
@@ -1368,7 +1370,7 @@ async def update_analytics_counters(
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Update analytics counter settings. Admin only. Partial update supported."""
-    texts = get_texts(admin.language)
+    texts = get_texts(admin.language or 'fa')
     if payload.yandex_metrika_id is not None:
         value = payload.yandex_metrika_id.strip()
         if value and not value.isdigit():

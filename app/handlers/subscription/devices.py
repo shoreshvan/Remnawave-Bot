@@ -244,7 +244,7 @@ async def handle_change_devices(
     # Для тарифов показываем цену из тарифа
     if tariff:
         price_per_device = tariff_device_price
-        price_text = texts.format_price(price_per_device)
+        price_text = texts.format_price(price_per_device, round_kopeks=False)
         prompt_text = texts.t(
             'CHANGE_DEVICES_PROMPT_TARIFF',
             (
@@ -422,7 +422,7 @@ async def confirm_change_devices(
         if price > 0 and db_user.balance_kopeks < price:
             missing_kopeks = price - db_user.balance_kopeks
             required_text = texts.t('SUBSCRIPTION_UI_PRICE_FOR_PERIOD', '{price} (за {period})').format(
-                price=texts.format_price(price), period=period_label
+                price=texts.format_price(price, round_kopeks=False), period=period_label
             )
             message_text = texts.t(
                 'ADDON_INSUFFICIENT_FUNDS_MESSAGE',
@@ -435,8 +435,8 @@ async def confirm_change_devices(
                 ),
             ).format(
                 required=required_text,
-                balance=texts.format_price(db_user.balance_kopeks),
-                missing=texts.format_price(missing_kopeks),
+                balance=texts.format_price(db_user.balance_kopeks, round_kopeks=False),
+                missing=texts.format_price(missing_kopeks, round_kopeks=False),
             )
 
             # Сохраняем корзину для автопокупки после пополнения баланса
@@ -480,7 +480,7 @@ async def confirm_change_devices(
                 'DEVICE_CHANGE_EXTRA_COST',
                 'Доплата: {amount} (за {period})',
             ).format(
-                amount=texts.format_price(price),
+                amount=texts.format_price(price, round_kopeks=False),
                 period=period_label,
                 months=period_label,
             )
@@ -490,7 +490,7 @@ async def confirm_change_devices(
                     ' (скидка {percent}%: -{amount})',
                 ).format(
                     percent=devices_discount_percent,
-                    amount=texts.format_price(total_discount),
+                    amount=texts.format_price(total_discount, round_kopeks=False),
                 )
         else:
             cost_text = texts.t('DEVICE_CHANGE_FREE', 'Бесплатно')
@@ -863,7 +863,7 @@ async def execute_change_devices(
                 success_text += texts.t(
                     'DEVICE_CHANGE_CHARGED',
                     '💰 Списано: {amount}',
-                ).format(amount=texts.format_price(price))
+                ).format(amount=texts.format_price(price, round_kopeks=False))
         else:
             success_text = texts.t(
                 'DEVICE_CHANGE_DECREASE_SUCCESS',
@@ -1691,7 +1691,7 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
     if price > 0 and db_user.balance_kopeks < price:
         missing_kopeks = price - db_user.balance_kopeks
         required_text = texts.t('SUBSCRIPTION_UI_PRICE_FOR_PERIOD', '{price} (за {period})').format(
-            price=texts.format_price(price), period=period_label
+            price=texts.format_price(price, round_kopeks=False), period=period_label
         )
         message_text = texts.t(
             'ADDON_INSUFFICIENT_FUNDS_MESSAGE',
@@ -1704,8 +1704,8 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
             ),
         ).format(
             required=required_text,
-            balance=texts.format_price(db_user.balance_kopeks),
-            missing=texts.format_price(missing_kopeks),
+            balance=texts.format_price(db_user.balance_kopeks, round_kopeks=False),
+            missing=texts.format_price(missing_kopeks, round_kopeks=False),
         )
 
         # Сохраняем корзину для автопокупки после пополнения баланса
@@ -1837,11 +1837,11 @@ async def confirm_add_devices(callback: types.CallbackQuery, db_user: User, db: 
             '✅ Устройства успешно добавлены!\n\n📱 Добавлено: {added} устройств\nНовый лимит: {limit} устройств\n',
         ).format(added=devices_count, limit=subscription.device_limit)
         success_text += texts.t('SUBSCRIPTION_UI_CHARGED_FOR_PERIOD', '💰 Списано: {amount} (за {period})').format(
-            amount=texts.format_price(price), period=period_label
+            amount=texts.format_price(price, round_kopeks=False), period=period_label
         )
         if total_discount > 0:
             success_text += texts.t('SUBSCRIPTION_UI_DISCOUNT_SUFFIX', ' (скидка {percent}%: -{amount})').format(
-                percent=devices_discount_percent, amount=texts.format_price(total_discount)
+                percent=devices_discount_percent, amount=texts.format_price(total_discount, round_kopeks=False)
             )
 
         await callback.message.edit_text(success_text, reply_markup=get_back_keyboard((db_user.language or 'fa')))

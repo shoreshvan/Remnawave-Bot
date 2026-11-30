@@ -849,9 +849,14 @@ class ReferralWithdrawalService:
                 'referral_first_topup': get_texts(language).t('ADMIN_WITHDRAWAL_UI_015', 'Бонус за 1-е пополнение'),
                 'referral_commission_topup': get_texts(language).t('ADMIN_WITHDRAWAL_UI_016', 'Комиссия с пополнений'),
                 'referral_commission': get_texts(language).t('ADMIN_WITHDRAWAL_UI_017', 'Комиссия с покупок'),
+                'referral_registration_reward': get_texts(language).t('REFERRAL_EARNING_REASON_REGISTRATION', 'Registration reward'),
+                'referral_days_reward': get_texts(language).t('REFERRAL_EARNING_REASON_DAYS', 'Subscription days'),
+                'referral_days_bonus': get_texts(language).t('REFERRAL_EARNING_REASON_DAYS_BONUS', 'Bonus days'),
             }
             for reason, data in details['earnings_by_reason'].items():
-                name = reason_names.get(reason, reason)
+                name = reason_names.get(reason)
+                if name is None:
+                    name = get_texts('fa').t('REFERRAL_EARNING_REASON_OTHER') if is_persian else reason
                 text += (
                     get_texts(language)
                     .t('ADMIN_WITHDRAWAL_UI_018', '• {v0}: {v1} шт. ({v2:.0f}₽)\n')

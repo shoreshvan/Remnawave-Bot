@@ -68,7 +68,9 @@ async def test_restriction_alerts(daily, persian, attribute, key):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('balance', [0, 12500])
-async def test_both_insufficient_balance_paths_render_amount(daily, balance):
+@pytest.mark.parametrize('language', ['fa', None])
+async def test_both_insufficient_balance_paths_render_amount(daily, balance, language):
+    daily.user.language = language
     daily.user.balance_kopeks = balance
     await purchase.handle_toggle_daily_subscription_pause(daily.callback, daily.user, daily.db)
     daily.callback.answer.assert_awaited_once_with(
@@ -84,11 +86,13 @@ async def test_both_insufficient_balance_paths_render_amount(daily, balance):
 
 
 @pytest.mark.asyncio
-async def test_successful_resume_preserves_charge_and_translates_transaction(daily, persian, monkeypatch):
+@pytest.mark.parametrize('language', ['fa', None])
+async def test_successful_resume_preserves_charge_and_translates_transaction(daily, persian, monkeypatch, language):
     from app.database.crud import transaction as transaction_crud
     from app.services.subscription_service import SubscriptionService
     from app.services import traffic_reset_policy
 
+    daily.user.language = language
     daily.user.balance_kopeks = 12500
     daily.debit.return_value = True
     create = AsyncMock()
@@ -137,3 +141,24 @@ def test_traffic_switch_price_and_discount_use_configured_currency(persian, monk
     assert f'(+180 {currency})' in labels['switch_traffic_50']
     assert f'تخفیف 10٪: -20 {currency}' in labels['switch_traffic_50']
     assert all('₽' not in label for label in labels.values())
+
+
+def test_traffic_switch_keeps_fractional_toman_price(persian, monkeypatch):
+    from app.handlers.subscription.common import get_traffic_switch_keyboard
+
+    monkeypatch.setattr(purchase.settings, 'CURRENCY_SYMBOL', 'تومان')
+    monkeypatch.setattr(type(purchase.settings), 'get_traffic_packages', lambda self: [
+        {'gb': 10, 'price': 10000, 'enabled': True},
+        {'gb': 50, 'price': 10125, 'enabled': True},
+    ])
+    monkeypatch.setattr(type(purchase.settings), 'get_traffic_price', lambda self, gb: 10000)
+    markup = get_traffic_switch_keyboard(10, 'fa')
+    labels = {button.callback_data: button.text for row in markup.inline_keyboard for button in row}
+    assert '(+1.25 تومان)' in labels['switch_traffic_50']
+
+
+@pytest.mark.parametrize(('amount', 'expected'), [(200000, '2,000 تومان'), (200050, '2,000.5 تومان')])
+def test_daily_subscription_price_keeps_exact_toman(persian, monkeypatch, amount, expected):
+    monkeypatch.setattr(purchase.settings, 'CURRENCY_SYMBOL', 'تومان')
+    result = purchase._format_daily_subscription_price(persian, amount)
+    assert expected in result and 'در روز' in result and '₽' not in result

@@ -291,9 +291,9 @@ def _build_server_option(
         uuid=server.squad_uuid,
         name=getattr(server, 'display_name', server.squad_uuid) or server.squad_uuid,
         price_per_month=discounted_per_month,
-        price_label=texts.format_price(discounted_per_month),
+        price_label=texts.format_price(discounted_per_month, round_kopeks=False),
         original_price_per_month=base_per_month,
-        original_price_label=texts.format_price(base_per_month) if base_per_month != discounted_per_month else None,
+        original_price_label=texts.format_price(base_per_month, round_kopeks=False) if base_per_month != discounted_per_month else None,
         discount_percent=max(0, discount_percent),
         is_available=bool(getattr(server, 'is_available', True) and not getattr(server, 'is_full', False)),
     )
@@ -395,15 +395,15 @@ class MiniAppSubscriptionPurchaseService:
             base_price_original = PERIOD_PRICES.get(period_days, 0)
             period_discount_percent = user.get_promo_discount('period', period_days)
             base_price, base_discount_total = apply_percentage_discount(base_price_original, period_discount_percent)
-            base_price_label = texts.format_price(base_price)
+            base_price_label = texts.format_price(base_price, round_kopeks=False)
             base_price_original_label = (
-                texts.format_price(base_price_original)
+                texts.format_price(base_price_original, round_kopeks=False)
                 if base_discount_total and base_price_original != base_price
                 else None
             )
 
             per_month_price = calculate_price_per_month(base_price, period_days)
-            per_month_price_label = texts.format_price(per_month_price)
+            per_month_price_label = texts.format_price(per_month_price, round_kopeks=False)
 
             traffic_config = self._build_traffic_config(
                 user,
@@ -475,8 +475,8 @@ class MiniAppSubscriptionPurchaseService:
             'currency': currency,
             'balance_kopeks': balance_kopeks,
             'balanceKopeks': balance_kopeks,
-            'balance_label': texts.format_price(balance_kopeks),
-            'balanceLabel': texts.format_price(balance_kopeks),
+            'balance_label': texts.format_price(balance_kopeks, round_kopeks=False),
+            'balanceLabel': texts.format_price(balance_kopeks, round_kopeks=False),
             'subscription_id': getattr(subscription, 'id', None),
             'subscriptionId': getattr(subscription, 'id', None),
             'periods': [period.to_payload() for period in periods],
@@ -534,9 +534,9 @@ class MiniAppSubscriptionPurchaseService:
                     value=value,
                     label=label,
                     price_per_month=discounted_per_month,
-                    price_label=texts.format_price(discounted_per_month),
+                    price_label=texts.format_price(discounted_per_month, round_kopeks=False),
                     original_price_per_month=price_per_month,
-                    original_price_label=texts.format_price(price_per_month)
+                    original_price_label=texts.format_price(price_per_month, round_kopeks=False)
                     if discount_value and price_per_month != discounted_per_month
                     else None,
                     discount_percent=max(0, discount_percent),
@@ -602,9 +602,9 @@ class MiniAppSubscriptionPurchaseService:
         discount_percent = user.get_promo_discount('devices', period_days)
         unit_price = settings.PRICE_PER_DEVICE
         discounted_unit_price, unit_discount_value = apply_percentage_discount(unit_price, discount_percent)
-        price_label = texts.format_price(discounted_unit_price)
+        price_label = texts.format_price(discounted_unit_price, round_kopeks=False)
         original_label = (
-            texts.format_price(unit_price) if unit_discount_value and unit_price != discounted_unit_price else None
+            texts.format_price(unit_price, round_kopeks=False) if unit_discount_value and unit_price != discounted_unit_price else None
         )
 
         max_devices_setting = settings.MAX_DEVICES_LIMIT if settings.MAX_DEVICES_LIMIT > 0 else None
@@ -794,7 +794,7 @@ class MiniAppSubscriptionPurchaseService:
             if not amount:
                 return None
             return texts.t(key, default).format(
-                amount=texts.format_price(amount),
+                amount=texts.format_price(amount, round_kopeks=False),
                 percent=percent,
             )
 
@@ -805,7 +805,7 @@ class MiniAppSubscriptionPurchaseService:
                 'MINIAPP_PURCHASE_BREAKDOWN_DISCOUNT_NOTE',
                 'Discount: -{amount} ({percent}%)',
             ).format(
-                amount=texts.format_price(amount),
+                amount=texts.format_price(amount, round_kopeks=False),
                 percent=percent,
             )
 
@@ -862,7 +862,7 @@ class MiniAppSubscriptionPurchaseService:
                     'MINIAPP_PURCHASE_BREAKDOWN_BASE',
                     'Base plan',
                 ),
-                'value': texts.format_price(details.get('base_price', 0)),
+                'value': texts.format_price(details.get('base_price', 0), round_kopeks=False),
             }
         ]
 
@@ -880,7 +880,7 @@ class MiniAppSubscriptionPurchaseService:
                     'MINIAPP_PURCHASE_BREAKDOWN_TRAFFIC',
                     'Traffic',
                 ),
-                'value': texts.format_price(details['total_traffic_price']),
+                'value': texts.format_price(details['total_traffic_price'], round_kopeks=False),
             }
             traffic_discount_note = build_discount_note(
                 details.get('traffic_discount_total', 0),
@@ -897,7 +897,7 @@ class MiniAppSubscriptionPurchaseService:
                     'MINIAPP_PURCHASE_BREAKDOWN_SERVERS',
                     'Servers',
                 ),
-                'value': texts.format_price(details['total_servers_price']),
+                'value': texts.format_price(details['total_servers_price'], round_kopeks=False),
             }
             servers_discount_note = build_discount_note(
                 details.get('servers_discount_total', 0),
@@ -914,7 +914,7 @@ class MiniAppSubscriptionPurchaseService:
                     'MINIAPP_PURCHASE_BREAKDOWN_DEVICES',
                     'Devices',
                 ),
-                'value': texts.format_price(details['total_devices_price']),
+                'value': texts.format_price(details['total_devices_price'], round_kopeks=False),
             }
             devices_discount_note = build_discount_note(
                 details.get('devices_discount_total', 0),
@@ -975,8 +975,8 @@ class MiniAppSubscriptionPurchaseService:
             'discountLines': discount_lines,
             'per_month_price_kopeks': per_month_price,
             'perMonthPriceKopeks': per_month_price,
-            'per_month_price_label': texts.format_price(per_month_price),
-            'perMonthPriceLabel': texts.format_price(per_month_price),
+            'per_month_price_label': texts.format_price(per_month_price, round_kopeks=False),
+            'perMonthPriceLabel': texts.format_price(per_month_price, round_kopeks=False),
             'breakdown': [{'label': item['label'], 'value': item['value']} for item in breakdown],
             'balance_kopeks': context.balance_kopeks,
             'balanceKopeks': context.balance_kopeks,

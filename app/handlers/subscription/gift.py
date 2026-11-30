@@ -945,7 +945,7 @@ async def handle_gift_confirm(
             missing=missing_str,
         )
         reply_markup = get_insufficient_balance_keyboard(
-            language=db_user.language,
+            language=db_user.language or 'fa',
             amount_kopeks=missing_amount,
             resume_callback='return_to_gift_cart',
             has_saved_cart=True,
@@ -1035,7 +1035,7 @@ async def handle_gift_confirm(
         await callback.answer()
         return
     text, keyboard = build_gift_result_presentation(
-        language=db_user.language,
+        language=db_user.language or 'fa',
         purchase_result=result,
         bot_username=bot_username,
         cabinet_url=cabinet_url,
@@ -1116,7 +1116,7 @@ async def handle_return_to_gift_cart(
         )
         bot_username, cabinet_url = await resolve_gift_claim_channel(bot=callback.bot)
         text, keyboard = build_gift_result_presentation(
-            language=db_user.language,
+            language=db_user.language or 'fa',
             purchase_result=purchase_result,
             bot_username=bot_username,
             cabinet_url=cabinet_url,
@@ -1285,7 +1285,7 @@ async def handle_return_to_gift_cart(
             missing=missing_str,
         )
         reply_markup = get_insufficient_balance_keyboard(
-            language=db_user.language,
+            language=db_user.language or 'fa',
             amount_kopeks=new_missing,
             resume_callback='return_to_gift_cart',
             has_saved_cart=True,
@@ -1644,7 +1644,7 @@ async def handle_gift_my_open(
     bot_username, cabinet_url = await resolve_gift_claim_channel(bot=callback.bot)
     try:
         text, keyboard = build_gift_history_detail_presentation(
-            language=db_user.language,
+            language=db_user.language or 'fa',
             item=item,
             bot_username=bot_username,
             cabinet_url=cabinet_url,

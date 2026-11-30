@@ -90,7 +90,7 @@ async def _cashera_recurring_rows(db: AsyncSession, subscription, texts) -> list
 
 
 async def handle_autopay_menu(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext = None):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     if not subscription:
         await callback.answer(
@@ -162,7 +162,7 @@ async def handle_autopay_menu(callback: types.CallbackQuery, db_user: User, db: 
         ),
     ).format(status=status, days=days, period=period_text)
 
-    keyboard = get_autopay_keyboard(db_user.language, sub_id=sub_id)
+    keyboard = get_autopay_keyboard(db_user.language or 'fa', sub_id=sub_id)
     if settings.is_platega_recurrent_enabled():
         # Вставляем перед последней строкой (Back), чтобы кнопка СБП была
         # среди основных действий, а не под ней.
@@ -211,7 +211,7 @@ async def toggle_autopay(callback: types.CallbackQuery, db_user: User, db: Async
             return
         # Trial subscriptions cannot use autopay
         if subscription.is_trial or subscription.is_trial is None:
-            texts = get_texts(db_user.language)
+            texts = get_texts(db_user.language or 'fa')
             await callback.answer(
                 texts.t(
                     'AUTOPAY_NOT_AVAILABLE_TRIAL',
@@ -223,7 +223,7 @@ async def toggle_autopay(callback: types.CallbackQuery, db_user: User, db: Async
 
         # Classic subscriptions cannot use autopay when tariff mode is enabled
         if settings.is_tariffs_mode() and not subscription.tariff_id:
-            texts = get_texts(db_user.language)
+            texts = get_texts(db_user.language or 'fa')
             await callback.answer(
                 texts.t(
                     'AUTOPAY_NOT_AVAILABLE_CLASSIC',
@@ -241,7 +241,7 @@ async def toggle_autopay(callback: types.CallbackQuery, db_user: User, db: Async
         except Exception:
             pass
         if subscription.tariff and getattr(subscription.tariff, 'is_daily', False):
-            texts = get_texts(db_user.language)
+            texts = get_texts(db_user.language or 'fa')
             await callback.answer(
                 texts.t(
                     'AUTOPAY_NOT_AVAILABLE_FOR_DAILY',
@@ -267,7 +267,7 @@ async def toggle_autopay(callback: types.CallbackQuery, db_user: User, db: Async
 
         await cancel_lava_recurring_for_subscription_safe(db, subscription.id)
         await cancel_cashera_recurring_for_subscription_safe(db, subscription.id)
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     status = texts.t('AUTOPAY_STATUS_ENABLED', 'включен') if enable else texts.t('AUTOPAY_STATUS_DISABLED', 'выключен')
     await callback.answer(texts.t('AUTOPAY_TOGGLE_SUCCESS', '✅ Автоплатеж {status}!').format(status=status))
 
@@ -281,13 +281,13 @@ async def toggle_autopay(callback: types.CallbackQuery, db_user: User, db: Async
 
 
 async def show_autopay_days(callback: types.CallbackQuery, db_user: User):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     await callback.message.edit_text(
         texts.t(
             'AUTOPAY_SELECT_DAYS_PROMPT',
             '⏰ Выберите за сколько дней до окончания списывать средства:',
         ),
-        reply_markup=get_autopay_days_keyboard(db_user.language),
+        reply_markup=get_autopay_days_keyboard(db_user.language or 'fa'),
     )
     await callback.answer()
 
@@ -301,7 +301,7 @@ async def set_autopay_days(callback: types.CallbackQuery, db_user: User, db: Asy
 
     await update_subscription_autopay(db, subscription, subscription.autopay_enabled, days)
 
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     await callback.answer(texts.t('AUTOPAY_DAYS_SET', '✅ Установлено {days} дней!').format(days=days))
 
     await handle_autopay_menu(callback, db_user, db, state)
@@ -319,7 +319,7 @@ def _get_subscription_renewal_periods(subscription) -> list[int]:
 
 async def show_autopay_period(callback: types.CallbackQuery, db_user: User, db: AsyncSession, state: FSMContext = None):
     """Period picker UI for autopay."""
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     subscription, sub_id = await _resolve_subscription(callback, db_user, db, state)
     if subscription is None:
         return
@@ -337,7 +337,7 @@ async def show_autopay_period(callback: types.CallbackQuery, db_user: User, db: 
             'AUTOPAY_SELECT_PERIOD_PROMPT',
             '📅 Выберите период, на который автоплатёж будет продлевать подписку:',
         ),
-        reply_markup=get_autopay_period_keyboard(periods, current, db_user.language),
+        reply_markup=get_autopay_period_keyboard(periods, current, db_user.language or 'fa'),
     )
     await callback.answer()
 
@@ -352,7 +352,7 @@ async def set_autopay_period(callback: types.CallbackQuery, db_user: User, db: A
 
     raw = callback.data.split(':')[0]
     suffix = raw[len('autopay_period_') :] if raw.startswith('autopay_period_') else ''
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     if suffix == 'default':
         await _update_autopay(db, subscription, subscription.autopay_enabled, period_days=None)
@@ -622,7 +622,7 @@ async def handle_sbp_recurring_cancel(
 
 
 async def handle_saved_cards_list(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     cards = await get_active_payment_methods_by_user(db, db_user.id)
 
     if not cards:
@@ -632,7 +632,7 @@ async def handle_saved_cards_list(callback: types.CallbackQuery, db_user: User, 
                 '💳 <b>Привязанные карты</b>\n\nНет привязанных карт.\n'
                 'Карта привяжется автоматически при следующем пополнении баланса.',
             ),
-            reply_markup=get_saved_cards_keyboard([], db_user.language),
+            reply_markup=get_saved_cards_keyboard([], db_user.language or 'fa'),
             parse_mode='HTML',
         )
     else:
@@ -641,14 +641,14 @@ async def handle_saved_cards_list(callback: types.CallbackQuery, db_user: User, 
                 'SAVED_CARDS_TITLE',
                 '💳 <b>Привязанные карты</b>\n\nВыберите карту для отвязки:',
             ),
-            reply_markup=get_saved_cards_keyboard(cards, db_user.language),
+            reply_markup=get_saved_cards_keyboard(cards, db_user.language or 'fa'),
             parse_mode='HTML',
         )
     await callback.answer()
 
 
 async def handle_unlink_card(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     try:
         card_id = int(callback.data.split('_')[-1])
     except (ValueError, IndexError):
@@ -665,7 +665,7 @@ async def handle_unlink_card(callback: types.CallbackQuery, db_user: User, db: A
         )
         return
 
-    card_label = _get_payment_method_display_name(card, db_user.language)
+    card_label = _get_payment_method_display_name(card, db_user.language or 'fa')
     text = texts.t(
         'SAVED_CARDS_CONFIRM_UNLINK',
         'Вы уверены, что хотите отвязать карту <b>{card}</b>?\n\n'
@@ -681,14 +681,14 @@ async def handle_unlink_card(callback: types.CallbackQuery, db_user: User, db: A
 
     await callback.message.edit_text(
         text,
-        reply_markup=get_confirm_unlink_keyboard(card_id, db_user.language),
+        reply_markup=get_confirm_unlink_keyboard(card_id, db_user.language or 'fa'),
         parse_mode='HTML',
     )
     await callback.answer()
 
 
 async def handle_confirm_unlink(callback: types.CallbackQuery, db_user: User, db: AsyncSession):
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     try:
         card_id = int(callback.data.split('_')[-1])
     except (ValueError, IndexError):
@@ -716,12 +716,12 @@ async def handle_subscription_config_back(
     callback: types.CallbackQuery, state: FSMContext, db_user: User, db: AsyncSession
 ):
     current_state = await state.get_state()
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
 
     if current_state == SubscriptionStates.selecting_traffic.state:
         await callback.message.edit_text(
             await _build_subscription_period_prompt(db_user, texts, db),
-            reply_markup=get_subscription_period_keyboard(db_user.language, db_user),
+            reply_markup=get_subscription_period_keyboard(db_user.language or 'fa', db_user),
             parse_mode='HTML',
         )
         await state.set_state(SubscriptionStates.selecting_period)
@@ -729,13 +729,13 @@ async def handle_subscription_config_back(
     elif current_state == SubscriptionStates.selecting_countries.state:
         if settings.is_traffic_selectable():
             await callback.message.edit_text(
-                texts.SELECT_TRAFFIC, reply_markup=get_traffic_packages_keyboard(db_user.language)
+                texts.SELECT_TRAFFIC, reply_markup=get_traffic_packages_keyboard(db_user.language or 'fa')
             )
             await state.set_state(SubscriptionStates.selecting_traffic)
         else:
             await callback.message.edit_text(
                 await _build_subscription_period_prompt(db_user, texts, db),
-                reply_markup=get_subscription_period_keyboard(db_user.language, db_user),
+                reply_markup=get_subscription_period_keyboard(db_user.language or 'fa', db_user),
                 parse_mode='HTML',
             )
             await state.set_state(SubscriptionStates.selecting_period)
@@ -749,7 +749,7 @@ async def handle_subscription_config_back(
             selected_devices = data.get('devices', settings.DEFAULT_DEVICE_LIMIT)
 
             await callback.message.edit_text(
-                texts.SELECT_DEVICES, reply_markup=get_devices_keyboard(selected_devices, db_user.language)
+                texts.SELECT_DEVICES, reply_markup=get_devices_keyboard(selected_devices, db_user.language or 'fa')
             )
             await state.set_state(SubscriptionStates.selecting_devices)
         else:
@@ -765,7 +765,7 @@ async def handle_subscription_config_back(
 
 
 async def handle_subscription_cancel(callback: types.CallbackQuery, state: FSMContext, db_user: User, db: AsyncSession):
-    get_texts(db_user.language)
+    get_texts(db_user.language or 'fa')
 
     await state.clear()
     await clear_subscription_checkout_draft(db_user.id)
@@ -801,7 +801,7 @@ async def handle_subscription_cancel(callback: types.CallbackQuery, state: FSMCo
     await show_main_menu(callback, db_user, db)
 
     await callback.answer(
-        get_texts(getattr(db_user, 'language', None)).t('SUBSCRIPTION_UI_PURCHASE_CANCELLED', '❌ Покупка отменена')
+        get_texts(getattr(db_user, 'language', None) or 'fa').t('SUBSCRIPTION_UI_PURCHASE_CANCELLED', '❌ Покупка отменена')
     )
 
 
@@ -813,7 +813,7 @@ async def _show_previous_configuration_step(
     db: AsyncSession,
 ):
     if await _should_show_countries_management(db_user):
-        countries = await _get_available_countries(db_user.promo_group_id, language=db_user.language)
+        countries = await _get_available_countries(db_user.promo_group_id, language=db_user.language or 'fa')
         data = await state.get_data()
         selected_countries = data.get('countries', [])
 
@@ -827,7 +827,7 @@ async def _show_previous_configuration_step(
         selection_text = _build_countries_selection_text(countries, texts.SELECT_COUNTRIES)
         await callback.message.edit_text(
             selection_text,
-            reply_markup=get_countries_keyboard(countries, selected_countries, db_user.language),
+            reply_markup=get_countries_keyboard(countries, selected_countries, db_user.language or 'fa'),
             parse_mode='HTML',
         )
         await state.set_state(SubscriptionStates.selecting_countries)
@@ -835,14 +835,14 @@ async def _show_previous_configuration_step(
 
     if settings.is_traffic_selectable():
         await callback.message.edit_text(
-            texts.SELECT_TRAFFIC, reply_markup=get_traffic_packages_keyboard(db_user.language)
+            texts.SELECT_TRAFFIC, reply_markup=get_traffic_packages_keyboard(db_user.language or 'fa')
         )
         await state.set_state(SubscriptionStates.selecting_traffic)
         return
 
     await callback.message.edit_text(
         await _build_subscription_period_prompt(db_user, texts, db),
-        reply_markup=get_subscription_period_keyboard(db_user.language, db_user),
+        reply_markup=get_subscription_period_keyboard(db_user.language or 'fa', db_user),
         parse_mode='HTML',
     )
     await state.set_state(SubscriptionStates.selecting_period)

@@ -118,26 +118,17 @@ def _iter_t_calls():
     return tuple(calls)
 
 
-def test_t_calls_without_default_exist_in_ru(locales):
-    """texts.t('KEY') with NO fallback raises KeyError if the key is absent from ru.
-    Every such referenced key must exist in ru.json."""
-    ru = locales['ru']
+def test_t_calls_without_default_exist_in_persian(locales):
+    """Every static lookup without an inline default must resolve in Persian."""
+    fa = locales['fa']
     offenders = set()
     for path, node in _iter_t_calls():
         if len(node.args) != 1:
             continue
         key = node.args[0].value
-        receiver = node.func.value
-        if (
-            isinstance(receiver, ast.Call) and isinstance(receiver.func, ast.Name)
-            and receiver.func.id == 'get_texts' and len(receiver.args) == 1
-            and isinstance(receiver.args[0], ast.Constant) and receiver.args[0].value == 'fa'
-        ):
-            assert key in locales['fa'] or key in DYNAMIC_KEYS
-            continue
-        if key not in DYNAMIC_KEYS and key not in ru:
+        if key not in DYNAMIC_KEYS and key not in fa:
             offenders.add(f'{key}  ({path.relative_to(APP_DIR.parent)})')
-    assert not offenders, 'texts.t(key) with no fallback for a key missing from ru.json:\n' + '\n'.join(
+    assert not offenders, 'texts.t(key) with no fallback for a key missing from fa.json:\n' + '\n'.join(
         sorted(offenders)[:25]
     )
 

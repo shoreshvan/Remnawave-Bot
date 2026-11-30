@@ -4,6 +4,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
+from app.config import settings
 from app.database.database import AsyncSessionLocal
 from app.localization.texts import get_texts
 from app.services.payment_method_config_service import (
@@ -30,17 +31,18 @@ class QuickAmountsStates(StatesGroup):
 def _format_rubles(amount_kopeks: int) -> str:
     if amount_kopeks % 100 == 0:
         return str(amount_kopeks // 100)
-    return f'{amount_kopeks / 100:.2f}'
+    return f'{amount_kopeks // 100}.{amount_kopeks % 100:02d}'.rstrip('0')
 
 
 def _format_amounts_line(quick_amounts: list[int] | None, language: str = 'ru') -> str:
     texts = get_texts(language)
+    currency = settings.CURRENCY_SYMBOL if language == 'fa' else '₽'
     if quick_amounts:
-        return ', '.join(f'{_format_rubles(amount)} ₽' for amount in quick_amounts)
+        return ', '.join(f'{_format_rubles(amount)} {currency}' for amount in quick_amounts)
     if quick_amounts is not None:
         # Пустой список — кнопки отключены админом (None = дефолты)
         return texts.t('ADMIN_QUICK_DISABLED')
-    defaults = ', '.join(f'{_format_rubles(amount)} ₽' for amount in DEFAULT_QUICK_AMOUNTS)
+    defaults = ', '.join(f'{_format_rubles(amount)} {currency}' for amount in DEFAULT_QUICK_AMOUNTS)
     return texts.t('ADMIN_QUICK_DEFAULT').format(amounts=defaults)
 
 

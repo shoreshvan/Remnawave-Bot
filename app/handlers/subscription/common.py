@@ -15,6 +15,7 @@ from app.config import get_traffic_prices, settings
 from app.database.models import Subscription, User
 from app.localization.texts import get_texts
 from app.utils.incy_crypt1 import wrap_incy_deep_link
+from app.utils.formatting import format_toman_number
 from app.utils.pricing_utils import (
     apply_percentage_discount,
 )
@@ -680,13 +681,13 @@ def get_traffic_switch_keyboard(
         elif total_price_diff > 0:
             emoji = '⬆️'
             action_text = ''
-            price_text = f' (+{total_price_diff // 100} {settings.CURRENCY_SYMBOL}{period_text})'
+            price_text = f' (+{format_toman_number(total_price_diff)} {settings.CURRENCY_SYMBOL}{period_text})'
             if discount_percent > 0:
                 discount_total = int((price_per_month - current_price_per_month) * price_multiplier) - total_price_diff
                 if discount_total > 0:
                     price_text += texts.t(
                         'KEYBOARD_DISCOUNT_SUFFIX', ' (скидка {percent}%: -{amount} {currency})'
-                    ).format(percent=discount_percent, amount=discount_total // 100, currency=settings.CURRENCY_SYMBOL)
+                    ).format(percent=discount_percent, amount=format_toman_number(discount_total), currency=settings.CURRENCY_SYMBOL)
         elif total_price_diff < 0:
             emoji = '⬇️'
             action_text = ''

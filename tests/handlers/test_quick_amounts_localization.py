@@ -16,7 +16,8 @@ def test_quick_amount_modes_and_callback_contract(language):
     config = SimpleNamespace(method_id='example', display_name='Operator label', quick_amounts=[10000, 12345])
     text = ui._view_text(config, {}, language)
     assert 'Operator label' in text
-    assert '100 ₽, 123.45 ₽' in text
+    currency = ui.settings.CURRENCY_SYMBOL if language == 'fa' else '₽'
+    assert f'100 {currency}, 123.45 {currency}' in text
     for amounts in (None, [], [10000]):
         localized = ui._view_keyboard('example', amounts, language)
         baseline = ui._view_keyboard('example', amounts)

@@ -253,7 +253,11 @@ async def show_referral_info(callback: types.CallbackQuery, db_user: User, db: A
                         'REFERRAL_EARNING_REASON_DAYS_BONUS',
                         '🎁 Бонусные дни',
                     ),
-                }.get(earning['reason'], earning['reason'])
+                }.get(
+                    earning['reason'],
+                    texts.t('REFERRAL_EARNING_REASON_OTHER', '🎁 Other referral reward')
+                    if texts.language == 'fa' else earning['reason'],
+                )
 
                 # В режиме рангов level это ступень партнёра, а не глубина сети:
                 # получатель всегда прямой пригласивший, и «ур. 3» рядом с именем

@@ -38,7 +38,7 @@ def patched_service(monkeypatch):
     """Подменяет фабрику сервиса в роутере на заранее собранный дубль."""
 
     def _apply(service):
-        monkeypatch.setattr(admin_remnawave, '_get_service', lambda: service)
+        monkeypatch.setattr(admin_remnawave, '_get_service', lambda *args: service)
         return service
 
     return _apply
@@ -134,14 +134,14 @@ async def test_start_geocheck_on_old_panel_names_required_version(patched_servic
     assert '3.3.0' in exc.value.detail
 
 
-async def test_start_geocheck_propagates_panel_error_message(patched_service) -> None:
+async def test_start_geocheck_explains_offline_node_in_persian(patched_service) -> None:
     patched_service(_service(request_node_geocheck=AsyncMock(side_effect=RemnaWaveAPIError('Node is offline', 400))))
 
     with pytest.raises(HTTPException) as exc:
         await admin_remnawave.start_node_geocheck(NODE_UUID, GeocheckRequest(), admin=ADMIN)
 
     assert exc.value.status_code == 400
-    assert 'Node is offline' in exc.value.detail
+    assert exc.value.detail == 'نود آفلاین است؛ اتصال آن را بررسی کنید.'
 
 
 # ============== Опрос результата ==============
@@ -217,7 +217,7 @@ async def test_get_geocheck_maps_failed_job(patched_service) -> None:
     assert response.is_failed is True
     assert response.result.success is False
     assert response.result.image is None
-    assert response.result.message == 'node did not answer'
+    assert response.result.message == 'نود به درخواست GeoCheck پاسخ نداد؛ اتصال نود را بررسی کنید.'
 
 
 async def test_get_geocheck_unknown_job_is_404(patched_service) -> None:

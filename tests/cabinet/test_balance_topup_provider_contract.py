@@ -85,7 +85,7 @@ async def test_lower_schema_bound_does_not_bypass_provider_minimum(checkout, pro
     methods.append(_method(provider, minimum=2000))
     response = await client.post('/balance/topup', json={'amount_kopeks': 100, 'payment_method': provider})
     assert response.status_code == 400
-    assert response.json()['detail'] == 'Minimum amount is 20.00 RUB'
+    assert response.json()['detail'] == 'Minimum amount is 20.00 تومان'
     assert not service.create_yookassa_payment.called
     assert not service.create_antilopay_payment.called
 

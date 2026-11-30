@@ -902,11 +902,11 @@ class AdminNotificationService:
         # --- Детали пополнения ---
         message_lines.extend(
             [
-                f'💵 <b>{settings.format_price(transaction.amount_kopeks)}</b> | {payment_method}',
+                f'💵 <b>{settings.format_price(transaction.amount_kopeks, round_kopeks=False)}</b> | {payment_method}',
                 '',
                 (
-                    f'📉 {settings.format_price(old_balance)} → 📈 {settings.format_price(user.balance_kopeks)}'
-                    f' (<b>+{settings.format_price(balance_change)}</b>)'
+                    f'📉 {settings.format_price(old_balance, round_kopeks=False)} → 📈 {settings.format_price(user.balance_kopeks, round_kopeks=False)}'
+                    f' (<b>+{settings.format_price(balance_change, round_kopeks=False)}</b>)'
                 ),
             ]
         )
@@ -925,14 +925,16 @@ class AdminNotificationService:
         # --- Expandable blockquote с техническими деталями ---
         detail_lines: list[str] = [
             texts.t('ADMIN_NOTIFY_021', 'ID транзакции: {v0}').format(v0=transaction.id),
-            texts.t('ADMIN_NOTIFY_022', 'Способ оплаты: {v0}').format(v0=transaction.payment_method or 'balance'),
+            texts.t('ADMIN_NOTIFY_022', 'Способ оплаты: {v0}').format(v0=payment_method),
         ]
 
         if transaction.external_id:
             detail_lines.append(texts.t('ADMIN_NOTIFY_067', 'Внешний ID: {v0}').format(v0=transaction.external_id))
 
         if transaction.description:
-            desc = transaction.description
+            from app.utils.transaction_description import localize_transaction_description
+
+            desc = localize_transaction_description(transaction.description, texts.language, transaction.payment_method)
             if len(desc) > 120:
                 desc = desc[:117] + '...'
             detail_lines.append(texts.t('ADMIN_NOTIFY_068', 'Описание: {v0}').format(v0=html.escape(desc)))

@@ -16,6 +16,7 @@ from app.localization.texts import get_texts
 from app.services.payment_service import PaymentService
 from app.states import BalanceStates
 from app.utils.decorators import error_handler
+from app.utils.formatting import format_toman_number
 
 
 logger = structlog.get_logger(__name__)
@@ -59,7 +60,7 @@ async def _create_nowpayments_payment_and_respond(
     payment_service = PaymentService()
     # The hosted page displays this description to the buyer.
     description = settings.PAYMENT_BALANCE_TEMPLATE.format(
-        service_name=settings.PAYMENT_SERVICE_NAME,
+        service_name=settings.get_payment_service_name(texts.language),
         description=texts.t('PAYMENT_DESCRIPTION_BALANCE_TOPUP', 'Balance top-up'),
     )
 
@@ -83,7 +84,7 @@ async def _create_nowpayments_payment_and_respond(
 
     payment_url = result['payment_url']
     display_name = settings.get_nowpayments_display_name()
-    amount_toman = f'{amount_kopeks // 100:,}'.replace(',', '٬')
+    amount_toman = format_toman_number(amount_kopeks)
 
     keyboard = InlineKeyboardMarkup(
         inline_keyboard=[
@@ -147,7 +148,7 @@ async def process_nowpayments_payment_amount(
     if amount_kopeks < min_amount:
         await message.answer(
             texts.t('PAYMENT_AMOUNT_TOO_LOW', 'Минимальная сумма пополнения: {min_amount} تومان').format(
-                min_amount=min_amount // 100
+                min_amount=format_toman_number(min_amount)
             ),
             reply_markup=get_back_keyboard(db_user.language or 'fa'),
             parse_mode='HTML',
@@ -157,7 +158,7 @@ async def process_nowpayments_payment_amount(
     if amount_kopeks > max_amount:
         await message.answer(
             texts.t('PAYMENT_AMOUNT_TOO_HIGH', 'Максимальная сумма пополнения: {max_amount} تومان').format(
-                max_amount=max_amount // 100
+                max_amount=format_toman_number(max_amount)
             ),
             reply_markup=get_back_keyboard(db_user.language or 'fa'),
             parse_mode='HTML',
@@ -211,8 +212,8 @@ async def start_nowpayments_topup(
     await state.set_state(BalanceStates.waiting_for_amount)
     await state.update_data(payment_method='nowpayments')
 
-    min_amount = settings.NOWPAYMENTS_MIN_AMOUNT_KOPEKS // 100
-    max_amount = settings.NOWPAYMENTS_MAX_AMOUNT_KOPEKS // 100
+    min_amount = settings.NOWPAYMENTS_MIN_AMOUNT_KOPEKS
+    max_amount = settings.NOWPAYMENTS_MAX_AMOUNT_KOPEKS
 
     display_name = settings.get_nowpayments_display_name()
     keyboard = await get_topup_amount_keyboard('nowpayments', db_user.language or 'fa')
@@ -226,8 +227,8 @@ async def start_nowpayments_topup(
             'حداکثر: {max_amount} تومان',
         ).format(
             name=display_name,
-            min_amount=f'{min_amount:,}'.replace(',', '٬'),
-            max_amount=f'{max_amount:,}'.replace(',', '٬'),
+            min_amount=format_toman_number(min_amount),
+            max_amount=format_toman_number(max_amount),
         ),
         parse_mode='HTML',
         reply_markup=keyboard,

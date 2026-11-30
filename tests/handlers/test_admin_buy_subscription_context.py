@@ -155,18 +155,22 @@ async def test_paid_extension_keeps_price_and_duration_and_uses_recipient_langua
         handler = handler.__wrapped__
     await handler(case.callback, SimpleNamespace(id=99, language=admin_language), case.db)
 
+    recipient = get_texts(recipient_language)
     case.debit.assert_awaited_once_with(
         case.db,
         case.user,
         1000,
-        'Покупка подписки на 30 дней (администратор)',
+        recipient.t('SUBSCRIPTION_ADMIN_PURCHASE_TRANSACTION_DESCRIPTION',
+                    'Покупка подписки на {days} дней (администратор)').format(days=30),
         mark_as_paid_subscription=True,
         commit=False,
     )
     assert case.selected.end_date == before + timedelta(days=30)
     assert create_transaction.await_args.kwargs['amount_kopeks'] == 1000
-    assert create_transaction.await_args.kwargs['description'] == 'Продление подписки на 30 дней (администратор)'
-    recipient = get_texts(recipient_language)
+    assert create_transaction.await_args.kwargs['description'] == recipient.t(
+        'SUBSCRIPTION_ADMIN_RENEWAL_TRANSACTION_DESCRIPTION',
+        'Продление подписки на {days} дней (администратор)',
+    ).format(days=30)
     case.callback.bot.send_message.assert_awaited_once_with(
         chat_id=7,
         text=recipient.t('ADMIN_USERS_PURCHASE_114').format(

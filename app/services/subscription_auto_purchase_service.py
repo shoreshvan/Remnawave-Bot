@@ -2079,7 +2079,7 @@ async def _auto_add_devices(
             ).format(
                 devices_to_add=devices_to_add,
                 new_limit=subscription.device_limit,
-                price=texts.format_price(price_kopeks),
+                price=texts.format_price(price_kopeks, round_kopeks=False),
             )
 
             keyboard = InlineKeyboardMarkup(
@@ -2422,7 +2422,7 @@ async def _auto_add_traffic(
             ).format(
                 traffic_gb=traffic_gb,
                 new_limit=subscription.traffic_limit_gb,
-                price=texts.format_price(price_kopeks),
+                price=texts.format_price(price_kopeks, round_kopeks=False),
             )
 
             keyboard = InlineKeyboardMarkup(
@@ -3183,8 +3183,8 @@ async def try_resume_disabled_daily_after_topup(
                 '💰 Остаток: {balance}',
             ).format(
                 tariff_name=html.escape(tariff.name),
-                amount=settings.format_price(daily_price),
-                balance=settings.format_price(user.balance_kopeks),
+                amount=settings.format_price(daily_price, round_kopeks=False),
+                balance=settings.format_price(user.balance_kopeks, round_kopeks=False),
             )
 
             keyboard = InlineKeyboardMarkup(

@@ -44,6 +44,18 @@ def test_purchase_packages_and_empty_state(persian, monkeypatch):
     assert 'no_traffic_packages' in buttons(inline.get_traffic_packages_keyboard('fa'))
 
 
+def test_renewal_and_traffic_buttons_preserve_fraction(persian, monkeypatch):
+    monkeypatch.setattr(type(inline.settings), 'get_available_renewal_periods', lambda self: [30])
+    renewal = buttons(inline.get_extend_subscription_keyboard_with_prices('fa', {30: {'final': 200050, 'original': 200050}}))
+    assert '2,000.5 تومان' in renewal['extend_period_30']
+    monkeypatch.setattr(type(inline.settings), 'is_traffic_topup_blocked', lambda self: False)
+    monkeypatch.setattr(type(inline.settings), 'get_traffic_packages', lambda self: [
+        {'gb': 10, 'price': 100025, 'enabled': True},
+    ])
+    traffic = buttons(inline.get_traffic_packages_keyboard('fa'))
+    assert '1,000.25 تومان' in traffic['traffic_10']
+
+
 @pytest.mark.parametrize('days', [1, 15, 60])
 def test_topup_period_price_and_discount(persian, monkeypatch, frozen_clock, days):
     packages = [{'gb': 0, 'price': 30000, 'enabled': True}, {'gb': 50, 'price': 30000, 'enabled': True}]

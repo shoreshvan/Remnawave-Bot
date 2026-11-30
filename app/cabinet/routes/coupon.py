@@ -14,6 +14,7 @@ from app.cabinet.ip_utils import get_client_ip
 from app.config import settings
 from app.database.crud.coupon import get_coupon_by_token
 from app.database.models import CouponStatus, User
+from app.localization.texts import get_texts
 from app.services.coupon_service import (
     CouponRedemptionError,
     build_coupon_deeplink,
@@ -42,6 +43,14 @@ _ERROR_MESSAGES = {
     'internal': 'Server error occurred',
 }
 
+_ERROR_KEYS = {
+    'invalid': 'COUPON_REDEMPTION_INVALID',
+    'expired': 'COUPON_REDEMPTION_EXPIRED',
+    'already_redeemed_by_you': 'COUPON_REDEMPTION_ALREADY_REDEEMED_BY_YOU',
+    'per_user_limit': 'COUPON_REDEMPTION_PER_USER_LIMIT',
+    'internal': 'COUPON_REDEMPTION_INTERNAL',
+}
+
 
 @router.post('/redeem', response_model=CouponRedeemResponse)
 async def redeem_coupon_endpoint(
@@ -54,9 +63,11 @@ async def redeem_coupon_endpoint(
         result = await redeem_coupon(db, request.token, user)
     except CouponRedemptionError as error:
         status_code = status.HTTP_500_INTERNAL_SERVER_ERROR if error.code == 'internal' else status.HTTP_400_BAD_REQUEST
+        language = getattr(user, 'language', None) or 'fa'
+        code = error.code if error.code in _ERROR_KEYS else 'invalid'
         raise HTTPException(
             status_code=status_code,
-            detail={'code': error.code, 'message': _ERROR_MESSAGES.get(error.code, _ERROR_MESSAGES['invalid'])},
+            detail={'code': error.code, 'message': get_texts(language).t(_ERROR_KEYS[code], _ERROR_MESSAGES[code])},
         ) from None
 
     # Email-only users get the email + cabinet-WS notification; telegram users
@@ -104,15 +115,18 @@ async def coupon_status(
     """
     client_ip = get_client_ip(raw_request)
     if await RateLimitCache.is_ip_rate_limited(client_ip, 'coupon_status', limit=30, window=60, fail_closed=True):
-        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail='Too many requests')
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                            detail=get_texts('fa').t('CABINET_TOO_MANY_REQUESTS'))
 
     normalized = token.strip().lower()
     if not is_coupon_token(normalized):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Coupon not found')
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail=get_texts('fa').t('COUPON_REDEMPTION_INVALID'))
 
     coupon = await get_coupon_by_token(db, normalized)
     if coupon is None or coupon.status != CouponStatus.ACTIVE.value or coupon.batch is None or coupon.batch.is_expired:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Coupon not found')
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail=get_texts('fa').t('COUPON_REDEMPTION_INVALID'))
 
     bot_username = settings.get_bot_username()
     return CouponStatusResponse(

@@ -66,3 +66,20 @@ async def test_topup_localizes_referrer_and_manual_status(persian, monkeypatch, 
 def test_referrer_helper_preserves_html_escaping(persian):
     user = SimpleNamespace(referred_by_id=7, referrer=SimpleNamespace(username='<login>', telegram_id=None))
     assert format_referrer_info(user, texts=persian) == '@&lt;login&gt; (شناسه: 7)'
+
+
+@pytest.mark.parametrize('method', ['atlaspay', 'hooshpay', 'tonpays', 'nowpayments'])
+def test_topup_admin_notice_localizes_description_and_keeps_exact_amount(persian, method):
+    user = SimpleNamespace(id=1, telegram_id=123, first_name='کاربر', username=None,
+                           balance_kopeks=300075, referred_by_id=None)
+    transaction = SimpleNamespace(id=9, payment_method=method, amount_kopeks=200050, external_id=None,
+                                  description='Пополнение через Provider', created_at=None,
+                                  completed_at=None, receipt_uuid=None)
+    text = AdminNotificationService(SimpleNamespace())._build_balance_topup_message(
+        user, transaction, 100025, topup_status='Пополнение', referrer_info='',
+        subscription=None, promo_group=None, texts=persian,
+    )
+    assert persian.format_price(200050, round_kopeks=False) in text
+    assert persian.format_price(100025, round_kopeks=False) in text
+    assert persian.format_price(300075, round_kopeks=False) in text
+    assert 'شارژ از طریق Provider' in text and 'Пополнение' not in text

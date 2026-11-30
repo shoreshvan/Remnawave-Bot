@@ -144,6 +144,14 @@ def test_persian_commission_messages_do_not_promise_unlimited_rewards():
         assert 'هر شارژ' not in text
 
 
+def test_persian_referral_program_explains_commission_conditions():
+    texts = get_texts('fa')
+    unlimited = texts.t('REFERRAL_REWARD_COMMISSION').format(percent=25)
+    limited = texts.t('REFERRAL_REWARD_COMMISSION_LIMITED').format(percent=25, max_payments=3)
+    assert 'شرایط برنامه' in unlimited and '25' in unlimited
+    assert 'حداکثر 3 پرداخت' in limited and 'شرایط برنامه' in limited
+
+
 @pytest.mark.parametrize('language', ['ru', 'en', 'ua', 'zh', 'fa'])
 @pytest.mark.parametrize('event', [RewardEvent.REGISTRATION, RewardEvent.FIRST_TOPUP, RewardEvent.REPEAT_TOPUP])
 @pytest.mark.asyncio

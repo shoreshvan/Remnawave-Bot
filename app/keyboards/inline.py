@@ -1522,7 +1522,7 @@ def get_subscription_period_keyboard(
         button_text = format_price_button(
             period_label=period_display,
             price_info=price_info,
-            format_price_func=texts.format_price,
+            format_price_func=lambda amount: texts.format_price(amount, round_kopeks=False),
             emphasize=False,
             add_exclamation=False,
         )
@@ -1571,11 +1571,11 @@ def get_traffic_packages_keyboard(language: str = DEFAULT_LANGUAGE) -> InlineKey
 
         if gb == 0:
             text = texts.t('KEYBOARD_TRAFFIC_UNLIMITED_PRICE', '♾️ Безлимит - {price}').format(
-                price=settings.format_price(package['price'])
+                price=settings.format_price(package['price'], round_kopeks=False)
             )
         else:
             text = texts.t('KEYBOARD_TRAFFIC_PACKAGE_PRICE', '📊 {gb} ГБ - {price}').format(
-                gb=gb, price=settings.format_price(package['price'])
+                gb=gb, price=settings.format_price(package['price'], round_kopeks=False)
             )
 
         keyboard.append([InlineKeyboardButton(text=text, callback_data=f'traffic_{gb}')])
@@ -2896,6 +2896,7 @@ def get_add_traffic_keyboard(
     sub_id: int | None = None,
 ) -> InlineKeyboardMarkup:
     from app.config import settings
+    from app.utils.formatting import format_toman_number
 
     texts = get_texts(language)
     language_code = (language or DEFAULT_LANGUAGE).split('-')[0].lower()
@@ -2949,31 +2950,31 @@ def get_add_traffic_keyboard(
                 text = texts.t(
                     'KEYBOARD_ADD_TRAFFIC_UNLIMITED', '♾️ Безлимитный трафик - {price} {currency}{period}'
                 ).format(
-                    price=total_price // 100, period=period_text, currency=settings.CURRENCY_SYMBOL
+                    price=format_toman_number(total_price), period=period_text, currency=settings.CURRENCY_SYMBOL
                 )
             else:
                 text = texts.t(
                     'KEYBOARD_ADD_TRAFFIC_UNLIMITED', '♾️ Unlimited traffic - {price} {currency}{period}'
                 ).format(
-                    price=total_price // 100, period=period_text, currency=settings.CURRENCY_SYMBOL
+                    price=format_toman_number(total_price), period=period_text, currency=settings.CURRENCY_SYMBOL
                 )
         elif use_russian_fallback:
             text = texts.t('KEYBOARD_ADD_TRAFFIC_PACKAGE', '📊 +{gb} ГБ трафика - {price} {currency}{period}').format(
-                gb=gb, price=total_price // 100, period=period_text, currency=settings.CURRENCY_SYMBOL
+                gb=gb, price=format_toman_number(total_price), period=period_text, currency=settings.CURRENCY_SYMBOL
             )
         else:
             text = texts.t('KEYBOARD_ADD_TRAFFIC_PACKAGE', '📊 +{gb} GB traffic - {price} {currency}{period}').format(
-                gb=gb, price=total_price // 100, period=period_text, currency=settings.CURRENCY_SYMBOL
+                gb=gb, price=format_toman_number(total_price), period=period_text, currency=settings.CURRENCY_SYMBOL
             )
 
         if discount_percent > 0 and total_discount > 0:
             if use_russian_fallback:
                 text += texts.t('KEYBOARD_DISCOUNT_SUFFIX', ' (скидка {percent}%: -{amount}{currency})').format(
-                    percent=discount_percent, amount=total_discount // 100, currency=settings.CURRENCY_SYMBOL
+                    percent=discount_percent, amount=format_toman_number(total_discount), currency=settings.CURRENCY_SYMBOL
                 )
             else:
                 text += texts.t('KEYBOARD_DISCOUNT_SUFFIX', ' (discount {percent}%: -{amount}{currency})').format(
-                    percent=discount_percent, amount=total_discount // 100, currency=settings.CURRENCY_SYMBOL
+                    percent=discount_percent, amount=format_toman_number(total_discount), currency=settings.CURRENCY_SYMBOL
                 )
 
         buttons.append([InlineKeyboardButton(text=text, callback_data=f'add_traffic_{gb}')])
@@ -3000,6 +3001,8 @@ def get_add_traffic_keyboard_from_tariff(
         discount_percent: Процент скидки
         sub_id: ID подписки для формирования обратной ссылки в multi-tariff режиме
     """
+    from app.utils.formatting import format_toman_number
+
     texts = get_texts(language)
     language_code = (language or DEFAULT_LANGUAGE).split('-')[0].lower()
     use_russian_fallback = language_code in {'ru', 'fa'}
@@ -3035,21 +3038,21 @@ def get_add_traffic_keyboard_from_tariff(
 
         if use_russian_fallback:
             text = texts.t('KEYBOARD_ADD_TRAFFIC_PACKAGE', '📊 +{gb} ГБ трафика - {price} {currency}{period}').format(
-                gb=gb, price=discounted_price // 100, period=period_text, currency=settings.CURRENCY_SYMBOL
+                gb=gb, price=format_toman_number(discounted_price), period=period_text, currency=settings.CURRENCY_SYMBOL
             )
         else:
             text = texts.t('KEYBOARD_ADD_TRAFFIC_PACKAGE', '📊 +{gb} GB traffic - {price} {currency}{period}').format(
-                gb=gb, price=discounted_price // 100, period=period_text, currency=settings.CURRENCY_SYMBOL
+                gb=gb, price=format_toman_number(discounted_price), period=period_text, currency=settings.CURRENCY_SYMBOL
             )
 
         if discount_percent > 0 and discount_value > 0:
             if use_russian_fallback:
                 text += texts.t('KEYBOARD_DISCOUNT_SUFFIX', ' (скидка {percent}%: -{amount}{currency})').format(
-                    percent=discount_percent, amount=discount_value // 100, currency=settings.CURRENCY_SYMBOL
+                    percent=discount_percent, amount=format_toman_number(discount_value), currency=settings.CURRENCY_SYMBOL
                 )
             else:
                 text += texts.t('KEYBOARD_DISCOUNT_SUFFIX', ' (discount {percent}%: -{amount}{currency})').format(
-                    percent=discount_percent, amount=discount_value // 100, currency=settings.CURRENCY_SYMBOL
+                    percent=discount_percent, amount=format_toman_number(discount_value), currency=settings.CURRENCY_SYMBOL
                 )
 
         buttons.append([InlineKeyboardButton(text=text, callback_data=f'add_traffic_{gb}')])
@@ -3608,7 +3611,7 @@ def get_extend_subscription_keyboard_with_prices(language: str, prices: dict) ->
         button_text = format_price_button(
             period_label=period_display,
             price_info=price_info_obj,
-            format_price_func=texts.format_price,
+            format_price_func=lambda amount: texts.format_price(amount, round_kopeks=False),
             emphasize=False,
             add_exclamation=False,
         )

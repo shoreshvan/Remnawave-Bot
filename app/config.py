@@ -4138,6 +4138,13 @@ class Settings(BaseSettings):
         except (ValueError, AttributeError):
             return [30, 60, 90, 180, 360]
 
+    def get_payment_service_name(self, language: str | None = None) -> str:
+        if (language or '').split('-')[0].lower() == 'fa' and self.PAYMENT_SERVICE_NAME == type(self).model_fields['PAYMENT_SERVICE_NAME'].default:
+            from app.localization.texts import get_texts
+
+            return get_texts('fa').t('PAYMENT_DEFAULT_SERVICE_NAME')
+        return self.PAYMENT_SERVICE_NAME
+
     def get_balance_payment_description(
         self, amount_kopeks: int, telegram_user_id: int | None = None, user_db_id: int | None = None,
         *, language: str | None = None,
@@ -4162,7 +4169,7 @@ class Settings(BaseSettings):
             description += f' (U{user_db_id})'
 
         # Формируем финальную строку по шаблону
-        return self.PAYMENT_BALANCE_TEMPLATE.format(service_name=self.PAYMENT_SERVICE_NAME, description=description)
+        return self.PAYMENT_BALANCE_TEMPLATE.format(service_name=self.get_payment_service_name(language), description=description)
 
     def get_subscription_payment_description(self, period_days: int, amount_kopeks: int) -> str:
         return self.PAYMENT_SUBSCRIPTION_TEMPLATE.format(

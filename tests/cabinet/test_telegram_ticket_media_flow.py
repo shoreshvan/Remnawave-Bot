@@ -59,7 +59,7 @@ async def test_upload_create_reply_reload_download(monkeypatch, kind, gallery):
     bot = LocalTelegramFiles()
     monkeypatch.setattr(media, 'create_bot', lambda: bot)
     monkeypatch.setattr(bot_factory, 'create_bot', lambda: bot)
-    monkeypatch.setattr(media, '_resolve_target_chat_id', lambda: 1)
+    monkeypatch.setattr(media, '_resolve_target_chat_id', lambda *args: 1)
     monkeypatch.setattr(type(media.settings), 'get_cabinet_jwt_secret', lambda self: 'masked-test-secret')
     monkeypatch.setattr(tickets.SupportSettingsService, 'is_tickets_enabled', lambda: True)
     monkeypatch.setattr(event_emitter, 'emit', AsyncMock())

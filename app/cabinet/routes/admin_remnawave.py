@@ -107,22 +107,33 @@ router = APIRouter(prefix='/admin/remnawave', tags=['Cabinet Admin RemnaWave'])
 # ============ Helpers ============
 
 
-def _get_service() -> RemnaWaveService:
+def _get_service(language: str = 'fa') -> RemnaWaveService:
     """Get RemnaWave service instance."""
     if RemnaWaveService is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail='RemnaWave service is not available',
+            detail=get_texts(language).t('CABINET_ADMIN_REMNAWAVE_SERVICE_UNAVAILABLE', 'RemnaWave service is not available'),
         )
     return RemnaWaveService()
 
 
-def _ensure_configured(service: RemnaWaveService) -> None:
+def _configuration_error_message(error: str | None, language: str) -> str:
+    if language != 'fa':
+        return error or 'RemnaWave API is not configured'
+    texts = get_texts(language)
+    if error and 'REMNAWAVE_API_URL' in error:
+        return texts.t('ADMIN_PANEL_VALUE_URL_NOT_CONFIGURED')
+    if error and 'REMNAWAVE_API_KEY' in error:
+        return texts.t('ADMIN_PANEL_VALUE_KEY_NOT_CONFIGURED')
+    return texts.t('CABINET_ADMIN_REMNAWAVE_API_NOT_CONFIGURED')
+
+
+def _ensure_configured(service: RemnaWaveService, language: str = 'fa') -> None:
     """Ensure RemnaWave is configured."""
     if not service.is_configured:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=service.configuration_error or 'RemnaWave API is not configured',
+            detail=_configuration_error_message(service.configuration_error, language),
         )
 
 
@@ -174,7 +185,7 @@ def _serialize_node(node_data: dict[str, Any]) -> NodeInfo:
     )
 
 
-def _serialize_geocheck_result(result: dict[str, Any] | None) -> GeocheckResult | None:
+def _serialize_geocheck_result(result: dict[str, Any] | None, language: str = 'ru') -> GeocheckResult | None:
     """Приводит результат GeoCheck из camelCase панели к схеме кабинета."""
     if not result:
         return None
@@ -182,12 +193,22 @@ def _serialize_geocheck_result(result: dict[str, Any] | None) -> GeocheckResult 
     image_data = result.get('image') or None
     image = GeocheckImage(**image_data) if isinstance(image_data, dict) else None
 
+    message = result.get('message')
+    if message and language == 'fa':
+        texts = get_texts(language)
+        if 'node did not answer' in str(message).lower() or 'node is offline' in str(message).lower():
+            message = texts.t('CABINET_ADMIN_REMNAWAVE_GEOCHECK_NODE_NO_RESPONSE')
+        elif result.get('success'):
+            message = texts.t('CABINET_ADMIN_REMNAWAVE_GEOCHECK_SUCCESS')
+        else:
+            message = texts.t('CABINET_ADMIN_REMNAWAVE_GEOCHECK_CHECK_FAILED')
+
     return GeocheckResult(
         success=bool(result.get('success')),
         node_uuid=result.get('nodeUuid'),
         image=image,
         raw_report=result.get('rawReport'),
-        message=result.get('message'),
+        message=message,
     )
 
 
@@ -199,17 +220,32 @@ async def get_remnawave_status(
     admin: User = Depends(require_permission('remnawave:read')),
 ) -> RemnaWaveStatusResponse:
     """Get RemnaWave configuration and connection status."""
-    service = _get_service()
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
 
     connection_info: ConnectionStatus | None = None
     connection_result = await service.test_api_connection()
+    language = getattr(admin, 'language', None) or 'fa'
+    configuration_error = service.configuration_error
+    if language == 'fa' and configuration_error:
+        configuration_error = _configuration_error_message(configuration_error, language)
 
     if connection_result:
+        if language == 'fa':
+            connection_result = dict(connection_result)
+            key = {
+                'connected': 'CABINET_ADMIN_REMNAWAVE_CONNECTION_OK',
+                'not_configured': 'CABINET_ADMIN_REMNAWAVE_API_NOT_CONFIGURED',
+                'error': 'CABINET_ADMIN_REMNAWAVE_CONNECTION_FAILED',
+            }.get(connection_result.get('status'), 'CABINET_ADMIN_REMNAWAVE_CONNECTION_UNKNOWN')
+            connection_result['message'] = (
+                _configuration_error_message(service.configuration_error, language)
+                if connection_result.get('status') == 'not_configured' else get_texts(language).t(key)
+            )
         connection_info = ConnectionStatus(**connection_result)
 
     return RemnaWaveStatusResponse(
         is_configured=service.is_configured,
-        configuration_error=service.configuration_error,
+        configuration_error=configuration_error,
         connection=connection_info,
     )
 
@@ -222,14 +258,16 @@ async def get_system_statistics(
     admin: User = Depends(require_permission('remnawave:read')),
 ) -> SystemStatsResponse:
     """Get full system statistics from RemnaWave."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     stats = await service.get_system_statistics()
     if not stats or 'system' not in stats:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail='Failed to get RemnaWave statistics',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t(
+                'CABINET_ADMIN_REMNAWAVE_STATISTICS_FAILED', 'Failed to get RemnaWave statistics'
+            ),
         )
 
     system_data = stats.get('system', {})
@@ -280,11 +318,13 @@ async def get_recap(
     admin: User = Depends(require_permission('remnawave:read')),
 ) -> RecapResponse:
     """Panel recap: lifetime/this-month traffic, version, uptime, distinct countries."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
     data = await service.get_recap_statistics()
     if isinstance(data, dict) and data.get('error'):
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail='Failed to get RemnaWave recap')
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=get_texts(
+            getattr(admin, 'language', None) or 'fa'
+        ).t('CABINET_ADMIN_REMNAWAVE_RECAP_FAILED', 'Failed to get RemnaWave recap'))
     return RecapResponse(**data)
 
 
@@ -293,11 +333,13 @@ async def get_devices_stats(
     admin: User = Depends(require_permission('remnawave:read')),
 ) -> DevicesStatsResponse:
     """HWID device statistics: breakdown by platform and app + totals."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
     data = await service.get_devices_statistics()
     if isinstance(data, dict) and data.get('error'):
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail='Failed to get device statistics')
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=get_texts(
+            getattr(admin, 'language', None) or 'fa'
+        ).t('CABINET_ADMIN_REMNAWAVE_DEVICE_STATS_FAILED', 'Failed to get device statistics'))
     return DevicesStatsResponse(**data)
 
 
@@ -308,11 +350,13 @@ async def get_top_consumers_route(
     admin: User = Depends(require_permission('remnawave:read')),
 ) -> TopConsumersResponse:
     """Top traffic-consuming users aggregated across nodes for the last N days."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
     data = await service.get_top_consumers(days=days, limit=limit)
     if isinstance(data, dict) and data.get('error'):
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail='Failed to get top consumers')
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=get_texts(
+            getattr(admin, 'language', None) or 'fa'
+        ).t('CABINET_ADMIN_REMNAWAVE_TOP_CONSUMERS_FAILED', 'Failed to get top consumers'))
     return TopConsumersResponse(**data)
 
 
@@ -321,11 +365,13 @@ async def get_health_route(
     admin: User = Depends(require_permission('remnawave:read')),
 ) -> HealthResponse:
     """Panel process runtime health: RAM, event-loop p99 lag, uptime."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
     data = await service.get_health_statistics()
     if isinstance(data, dict) and data.get('error'):
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail='Failed to get panel health')
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=get_texts(
+            getattr(admin, 'language', None) or 'fa'
+        ).t('CABINET_ADMIN_REMNAWAVE_HEALTH_FAILED', 'Failed to get panel health'))
     return HealthResponse(**data)
 
 
@@ -334,11 +380,13 @@ async def get_subscription_requests_route(
     admin: User = Depends(require_permission('remnawave:read')),
 ) -> SubscriptionRequestStatsResponse:
     """Subscription-link request stats by client app."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
     data = await service.get_subscription_request_statistics()
     if isinstance(data, dict) and data.get('error'):
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail='Failed to get subscription request stats')
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=get_texts(
+            getattr(admin, 'language', None) or 'fa'
+        ).t('CABINET_ADMIN_REMNAWAVE_SUB_REQUEST_STATS_FAILED', 'Failed to get subscription request stats'))
     return SubscriptionRequestStatsResponse(**data)
 
 
@@ -350,8 +398,8 @@ async def list_nodes(
     admin: User = Depends(require_permission('remnawave:read')),
 ) -> NodesListResponse:
     """Get list of all nodes."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     nodes = await service.get_all_nodes()
     serialized = [_serialize_node(node) for node in nodes]
@@ -364,8 +412,8 @@ async def get_nodes_overview(
     admin: User = Depends(require_permission('remnawave:read')),
 ) -> NodesOverview:
     """Get nodes overview with statistics."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     nodes = await service.get_all_nodes()
 
@@ -390,8 +438,8 @@ async def get_nodes_realtime(
     admin: User = Depends(require_permission('remnawave:read')),
 ) -> list[dict[str, Any]]:
     """Get realtime node usage data."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     return await service.get_nodes_realtime_usage()
 
@@ -402,14 +450,16 @@ async def get_node_details(
     admin: User = Depends(require_permission('remnawave:read')),
 ) -> NodeInfo:
     """Get detailed information about a specific node."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     node = await service.get_node_details(node_uuid)
     if not node:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Node not found',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t(
+                'CABINET_ADMIN_REMNAWAVE_NODE_NOT_FOUND', 'Node not found'
+            ),
         )
 
     return _serialize_node(node)
@@ -421,14 +471,16 @@ async def get_node_statistics(
     admin: User = Depends(require_permission('remnawave:read')),
 ) -> NodeStatisticsResponse:
     """Get node statistics with usage history."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     stats = await service.get_node_statistics(node_uuid)
     if not stats or not stats.get('node'):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Node not found or no statistics available',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t(
+                'CABINET_ADMIN_REMNAWAVE_NODE_NO_STATS', 'Node not found or no statistics available'
+            ),
         )
 
     return NodeStatisticsResponse(
@@ -450,8 +502,8 @@ async def get_node_usage(
     admin: User = Depends(require_permission('remnawave:read')),
 ) -> NodeUsageResponse:
     """Get node usage history for a date range."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     end_dt = end or datetime.now(UTC)
     start_dt = start or (end_dt - timedelta(days=7))
@@ -459,7 +511,9 @@ async def get_node_usage(
     if start_dt >= end_dt:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='Invalid date range',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t(
+                'CABINET_ADMIN_REMNAWAVE_INVALID_DATE_RANGE', 'Invalid date range'
+            ),
         )
 
     usage = await service.get_node_user_usage_by_range(node_uuid, start_dt, end_dt)
@@ -473,8 +527,9 @@ async def perform_node_action(
     admin: User = Depends(require_permission('remnawave:manage')),
 ) -> NodeActionResponse:
     """Perform an action on a node (enable/disable/restart)."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
+    texts = get_texts(getattr(admin, 'language', None) or 'fa')
 
     # Get current node state for toggle operations
     if payload.action in ('enable', 'disable'):
@@ -483,15 +538,15 @@ async def perform_node_action(
         if not node:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail='Node not found',
+                detail=texts.t('CABINET_ADMIN_REMNAWAVE_NODE_NOT_FOUND', 'Node not found'),
             )
 
     success = await service.manage_node(node_uuid, payload.action)
 
     messages = {
-        'enable': 'Node enabled',
-        'disable': 'Node disabled',
-        'restart': 'Node restart initiated',
+        'enable': texts.t('CABINET_ADMIN_REMNAWAVE_NODE_ENABLED', 'Node enabled'),
+        'disable': texts.t('CABINET_ADMIN_REMNAWAVE_NODE_DISABLED', 'Node disabled'),
+        'restart': texts.t('CABINET_ADMIN_REMNAWAVE_NODE_RESTART_INITIATED', 'Node restart initiated'),
     }
 
     if success:
@@ -500,12 +555,18 @@ async def perform_node_action(
         )
         return NodeActionResponse(
             success=True,
-            message=messages.get(payload.action, 'Action completed'),
+            message=messages.get(payload.action, texts.t('CABINET_ADMIN_REMNAWAVE_ACTION_COMPLETED', 'Action completed')),
             is_disabled=payload.action == 'disable' if payload.action in ('enable', 'disable') else None,
         )
     raise HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
-        detail=f'Failed to {payload.action} node',
+        detail=texts.t('CABINET_ADMIN_REMNAWAVE_NODE_ACTION_FAILED', 'Failed to {action} node').format(
+            action={
+                'enable': texts.t('CABINET_ADMIN_REMNAWAVE_ACTION_ENABLE', 'enable'),
+                'disable': texts.t('CABINET_ADMIN_REMNAWAVE_ACTION_DISABLE', 'disable'),
+                'restart': texts.t('CABINET_ADMIN_REMNAWAVE_ACTION_RESTART', 'restart'),
+            }.get(payload.action, payload.action)
+        ),
     )
 
 
@@ -519,18 +580,22 @@ async def restart_all_nodes(
     admin: User = Depends(require_permission('remnawave:manage')),
 ) -> NodeActionResponse:
     """Restart all nodes."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     force = payload.force_restart if payload else False
     success = await service.restart_all_nodes(force_restart=force)
 
     if success:
         logger.info('Admin restarted all nodes', telegram_id=admin.telegram_id)
-        return NodeActionResponse(success=True, message='All nodes restart initiated')
+        return NodeActionResponse(success=True, message=get_texts(getattr(admin, 'language', None) or 'fa').t(
+            'CABINET_ADMIN_REMNAWAVE_RESTART_ALL_INITIATED', 'All nodes restart initiated'
+        ))
     raise HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
-        detail='Failed to restart all nodes',
+        detail=get_texts(getattr(admin, 'language', None) or 'fa').t(
+            'CABINET_ADMIN_REMNAWAVE_RESTART_ALL_FAILED', 'Failed to restart all nodes'
+        ),
     )
 
 
@@ -539,7 +604,7 @@ async def restart_all_nodes(
 GEOCHECK_MIN_PANEL_VERSION = '3.3.0'
 
 
-def _geocheck_http_error(exc: Exception, *, missing_is_404: bool) -> HTTPException:
+def _geocheck_http_error(exc: Exception, *, missing_is_404: bool, language: str = 'ru') -> HTTPException:
     """Переводит ошибку панели в понятный админу ответ.
 
     На панели старее 3.3.0 эндпоинта просто нет, и 404 при постановке задачи
@@ -548,6 +613,22 @@ def _geocheck_http_error(exc: Exception, *, missing_is_404: bool) -> HTTPExcepti
     """
     status_code = getattr(exc, 'status_code', None)
     message = getattr(exc, 'message', None) or str(exc)
+
+    if language == 'fa':
+        texts = get_texts(language)
+        if status_code == 404:
+            if missing_is_404:
+                return HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                                     detail=texts.t('CABINET_ADMIN_REMNAWAVE_GEOCHECK_JOB_NOT_FOUND'))
+            return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=texts.t(
+                'CABINET_ADMIN_REMNAWAVE_GEOCHECK_VERSION_REQUIRED'
+            ).format(version=GEOCHECK_MIN_PANEL_VERSION))
+        if status_code and 400 <= status_code < 500:
+            key = ('CABINET_ADMIN_REMNAWAVE_GEOCHECK_NODE_OFFLINE' if 'node is offline' in message.lower()
+                   else 'CABINET_ADMIN_REMNAWAVE_GEOCHECK_REQUEST_FAILED')
+            return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=texts.t(key))
+        return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY,
+                             detail=texts.t('CABINET_ADMIN_REMNAWAVE_GEOCHECK_UPSTREAM_FAILED'))
 
     if status_code == 404:
         if missing_is_404:
@@ -570,16 +651,19 @@ async def start_node_geocheck(
     admin: User = Depends(require_permission('remnawave:manage')),
 ) -> GeocheckStartResponse:
     """Queue a GeoCheck on the node and return its job id."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     try:
         job_id = await service.request_node_geocheck(node_uuid, ip=payload.ip, interface=payload.interface)
     except RemnaWaveConfigurationError as exc:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+        language = getattr(admin, 'language', None) or 'fa'
+        detail = (get_texts(language).t('CABINET_ADMIN_REMNAWAVE_API_NOT_CONFIGURED')
+                  if language == 'fa' else str(exc))
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=detail) from exc
     except Exception as exc:
         logger.warning('GeoCheck запуск не удался', node_uuid=node_uuid, error=exc)
-        raise _geocheck_http_error(exc, missing_is_404=False) from exc
+        raise _geocheck_http_error(exc, missing_is_404=False, language=getattr(admin, 'language', None) or 'fa') from exc
 
     logger.info(
         'Admin started GeoCheck',
@@ -597,22 +681,25 @@ async def get_node_geocheck(
     admin: User = Depends(require_permission('remnawave:read')),
 ) -> GeocheckJobResponse:
     """Poll a GeoCheck job: the node may take up to a minute to answer."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     try:
         payload = await service.get_node_geocheck_result(job_id)
     except RemnaWaveConfigurationError as exc:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+        language = getattr(admin, 'language', None) or 'fa'
+        detail = (get_texts(language).t('CABINET_ADMIN_REMNAWAVE_API_NOT_CONFIGURED')
+                  if language == 'fa' else str(exc))
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=detail) from exc
     except Exception as exc:
         logger.warning('GeoCheck опрос не удался', job_id=job_id, error=exc)
-        raise _geocheck_http_error(exc, missing_is_404=True) from exc
+        raise _geocheck_http_error(exc, missing_is_404=True, language=getattr(admin, 'language', None) or 'fa') from exc
 
     return GeocheckJobResponse(
         job_id=job_id,
         is_completed=bool(payload.get('isCompleted')),
         is_failed=bool(payload.get('isFailed')),
-        result=_serialize_geocheck_result(payload.get('result')),
+        result=_serialize_geocheck_result(payload.get('result'), getattr(admin, 'language', None) or 'fa'),
     )
 
 
@@ -625,8 +712,8 @@ async def list_squads(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> SquadsListResponse:
     """Get list of all squads with local database info."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     # Get squads from RemnaWave
     rw_squads = await service.get_all_squads()
@@ -667,15 +754,15 @@ async def get_squad_details(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> SquadDetailResponse:
     """Get detailed information about a squad."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     # Get squad from RemnaWave
     squad = await service.get_squad_details(squad_uuid)
     if not squad:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Squad not found',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_SQUAD_NOT_FOUND', 'Squad not found'),
         )
 
     # Get local info from DB
@@ -709,8 +796,8 @@ async def create_squad(
     admin: User = Depends(require_permission('remnawave:manage')),
 ) -> SquadOperationResponse:
     """Create a new squad in RemnaWave."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     squad_uuid = await service.create_squad(payload.name, payload.inbound_uuids)
 
@@ -720,12 +807,12 @@ async def create_squad(
         )
         return SquadOperationResponse(
             success=True,
-            message='Squad created successfully',
+            message=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_SQUAD_CREATED', 'Squad created successfully'),
             data={'uuid': squad_uuid},
         )
     raise HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
-        detail='Failed to create squad',
+        detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_SQUAD_CREATE_FAILED', 'Failed to create squad'),
     )
 
 
@@ -736,13 +823,13 @@ async def update_squad(
     admin: User = Depends(require_permission('remnawave:manage')),
 ) -> SquadOperationResponse:
     """Update a squad in RemnaWave."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     if payload.name is None and payload.inbound_uuids is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='No update data provided',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_NO_UPDATE_DATA', 'No update data provided'),
         )
 
     success = await service.update_squad(
@@ -753,10 +840,10 @@ async def update_squad(
 
     if success:
         logger.info('Admin updated squad', telegram_id=admin.telegram_id, squad_uuid=squad_uuid)
-        return SquadOperationResponse(success=True, message='Squad updated')
+        return SquadOperationResponse(success=True, message=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_SQUAD_UPDATED', 'Squad updated'))
     raise HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
-        detail='Failed to update squad',
+        detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_SQUAD_UPDATE_FAILED', 'Failed to update squad'),
     )
 
 
@@ -767,38 +854,38 @@ async def perform_squad_action(
     admin: User = Depends(require_permission('remnawave:manage')),
 ) -> SquadOperationResponse:
     """Perform an action on a squad."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     action = payload.action
     success = False
-    message = 'Unknown action'
+    message = get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_UNKNOWN_ACTION', 'Unknown action')
 
     if action == 'add_all_users':
         success = await service.add_all_users_to_squad(squad_uuid)
-        message = 'Users added' if success else 'Failed to add users'
+        message = get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_USERS_ADDED', 'Users added') if success else get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_USERS_ADD_FAILED', 'Failed to add users')
     elif action == 'remove_all_users':
         success = await service.remove_all_users_from_squad(squad_uuid)
-        message = 'Users removed' if success else 'Failed to remove users'
+        message = get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_USERS_REMOVED', 'Users removed') if success else get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_USERS_REMOVE_FAILED', 'Failed to remove users')
     elif action == 'delete':
         success = await service.delete_squad(squad_uuid)
-        message = 'Squad deleted' if success else 'Failed to delete squad'
+        message = get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_SQUAD_DELETED', 'Squad deleted') if success else get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_SQUAD_DELETE_FAILED', 'Failed to delete squad')
     elif action == 'rename':
         if not payload.name:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail='Name is required for rename action',
+                detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_RENAME_NAME_REQUIRED', 'Name is required for rename action'),
             )
         success = await service.rename_squad(squad_uuid, payload.name)
-        message = 'Squad renamed' if success else 'Failed to rename squad'
+        message = get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_SQUAD_RENAMED', 'Squad renamed') if success else get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_SQUAD_RENAME_FAILED', 'Failed to rename squad')
     elif action == 'update_inbounds':
         if not payload.inbound_uuids:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail='Inbound UUIDs are required',
+                detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_INBOUND_UUIDS_REQUIRED', 'Inbound UUIDs are required'),
             )
         success = await service.update_squad_inbounds(squad_uuid, payload.inbound_uuids)
-        message = 'Inbounds updated' if success else 'Failed to update inbounds'
+        message = get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_INBOUNDS_UPDATED', 'Inbounds updated') if success else get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_INBOUNDS_UPDATE_FAILED', 'Failed to update inbounds')
 
     if success:
         logger.info('Admin performed on squad', telegram_id=admin.telegram_id, action=action, squad_uuid=squad_uuid)
@@ -812,17 +899,17 @@ async def delete_squad(
     admin: User = Depends(require_permission('remnawave:manage')),
 ) -> SquadOperationResponse:
     """Delete a squad."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     success = await service.delete_squad(squad_uuid)
 
     if success:
         logger.info('Admin deleted squad', telegram_id=admin.telegram_id, squad_uuid=squad_uuid)
-        return SquadOperationResponse(success=True, message='Squad deleted')
+        return SquadOperationResponse(success=True, message=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_SQUAD_DELETED', 'Squad deleted'))
     raise HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,
-        detail='Failed to delete squad',
+        detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_SQUAD_DELETE_FAILED', 'Failed to delete squad'),
     )
 
 
@@ -840,7 +927,9 @@ async def preview_migration(
     if not squad:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Squad not found in local database',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t(
+                'CABINET_ADMIN_REMNAWAVE_SQUAD_NOT_FOUND_LOCAL', 'Squad not found in local database'
+            ),
         )
 
     users_to_migrate = await count_active_users_for_squad(db, squad_uuid)
@@ -861,30 +950,32 @@ async def migrate_squad_users(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> MigrationResponse:
     """Migrate users from one squad to another."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     source_uuid = payload.source_uuid.strip()
     target_uuid = payload.target_uuid.strip()
+    language = getattr(admin, 'language', None) or 'fa'
+    texts = get_texts(language)
 
     if source_uuid == target_uuid:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='Source and target squads must be different',
+            detail=texts.t('CABINET_ADMIN_REMNAWAVE_MIGRATE_SAME_SQUAD', 'Source and target squads must be different'),
         )
 
     source = await get_server_squad_by_uuid(db, source_uuid)
     if not source:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Source squad not found',
+            detail=texts.t('CABINET_ADMIN_REMNAWAVE_SOURCE_SQUAD_NOT_FOUND', 'Source squad not found'),
         )
 
     target = await get_server_squad_by_uuid(db, target_uuid)
     if not target:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Target squad not found',
+            detail=texts.t('CABINET_ADMIN_REMNAWAVE_TARGET_SQUAD_NOT_FOUND', 'Target squad not found'),
         )
 
     try:
@@ -896,14 +987,24 @@ async def migrate_squad_users(
     except RemnaWaveConfigurationError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc),
+            detail=texts.t('CABINET_ADMIN_REMNAWAVE_API_NOT_CONFIGURED', 'RemnaWave API is not configured')
+            if language == 'fa' else str(exc),
         )
 
     if not result.get('success'):
+        error_code = result.get('error')
+        if language == 'fa':
+            key = {
+                'same_squad': 'CABINET_ADMIN_REMNAWAVE_MIGRATE_SAME_SQUAD',
+                'not_found': 'CABINET_ADMIN_REMNAWAVE_SQUAD_NOT_FOUND',
+            }.get(error_code, 'CABINET_ADMIN_REMNAWAVE_MIGRATION_FAILED')
+            message = texts.t(key)
+        else:
+            message = result.get('message') or 'Migration failed'
         return MigrationResponse(
             success=False,
-            message=result.get('message') or 'Migration failed',
-            error=result.get('error'),
+            message=message,
+            error=error_code,
         )
 
     logger.info(
@@ -912,7 +1013,8 @@ async def migrate_squad_users(
 
     return MigrationResponse(
         success=True,
-        message=result.get('message') or 'Migration completed',
+        message=texts.t('CABINET_ADMIN_REMNAWAVE_MIGRATION_COMPLETED', 'Migration completed')
+        if language == 'fa' else result.get('message') or 'Migration completed',
         data=MigrationStats(
             source_uuid=source.squad_uuid,
             target_uuid=target.squad_uuid,
@@ -934,8 +1036,8 @@ async def list_inbounds(
     admin: User = Depends(require_permission('remnawave:read')),
 ) -> InboundsListResponse:
     """Get list of all available inbounds."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     inbounds = await service.get_all_inbounds()
     return InboundsListResponse(items=inbounds or [], total=len(inbounds or []))
@@ -952,7 +1054,7 @@ async def get_auto_sync_status(
     if remnawave_sync_service is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail='Auto sync service is not available',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_AUTO_SYNC_UNAVAILABLE', 'Auto sync service is not available'),
         )
 
     status_obj = remnawave_sync_service.get_status()
@@ -981,7 +1083,7 @@ async def toggle_auto_sync(
     if remnawave_sync_service is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail='Auto sync service is not available',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_AUTO_SYNC_UNAVAILABLE', 'Auto sync service is not available'),
         )
 
     # This would need to update settings - for now just return info
@@ -994,18 +1096,18 @@ async def toggle_auto_sync(
         logger.info('Admin enabled auto sync', telegram_id=admin.telegram_id)
         return SyncResponse(
             success=True,
-            message='Auto sync enabled and scheduled',
+            message=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_AUTO_SYNC_ENABLED', 'Auto sync enabled and scheduled'),
         )
     if not payload.enabled and current_status.enabled:
         # Disable - would need to update settings and stop scheduler
         logger.info('Admin disabled auto sync', telegram_id=admin.telegram_id)
         return SyncResponse(
             success=True,
-            message='Auto sync setting change requested. Restart may be required.',
+            message=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_AUTO_SYNC_CHANGE_REQUESTED', 'Auto sync setting change requested. Restart may be required.'),
         )
     return SyncResponse(
         success=True,
-        message='No change needed',
+        message=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_NO_CHANGE_NEEDED', 'No change needed'),
     )
 
 
@@ -1017,7 +1119,7 @@ async def run_auto_sync_now(
     if remnawave_sync_service is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail='Auto sync service is not available',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_AUTO_SYNC_UNAVAILABLE', 'Auto sync service is not available'),
         )
 
     logger.info('Admin triggered manual sync', telegram_id=admin.telegram_id)
@@ -1043,8 +1145,8 @@ async def sync_from_panel(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> SyncResponse:
     """Sync users from RemnaWave panel to bot."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     try:
         stats = await service.sync_users_from_panel(db, payload.mode)
@@ -1052,13 +1154,20 @@ async def sync_from_panel(
         errors = stats.get('errors', 0)
         return SyncResponse(
             success=errors == 0,
-            message=f'Sync from panel completed with {errors} errors' if errors else 'Sync from panel completed',
+            message=get_texts(getattr(admin, 'language', None) or 'fa').t(
+                'CABINET_ADMIN_REMNAWAVE_SYNC_FROM_PANEL_ERRORS',
+                'Sync from panel completed with {errors} errors',
+            ).format(errors=errors) if errors else get_texts(getattr(admin, 'language', None) or 'fa').t(
+                'CABINET_ADMIN_REMNAWAVE_SYNC_FROM_PANEL_DONE', 'Sync from panel completed'
+            ),
             data=stats,
         )
     except RemnaWaveConfigurationError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc),
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t(
+                'CABINET_ADMIN_REMNAWAVE_API_NOT_CONFIGURED', 'RemnaWave API is not configured'
+            ) if (getattr(admin, 'language', None) or 'fa') == 'fa' else str(exc),
         )
 
 
@@ -1068,15 +1177,15 @@ async def sync_to_panel(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> SyncResponse:
     """Sync users from bot to RemnaWave panel."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     stats = await service.sync_users_to_panel(db)
     logger.info('Admin synced to panel', telegram_id=admin.telegram_id)
 
     return SyncResponse(
         success=True,
-        message='Sync to panel completed',
+        message=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_SYNC_TO_PANEL_DONE', 'Sync to panel completed'),
         data=stats,
     )
 
@@ -1089,18 +1198,20 @@ async def sync_full(
     """Полная синхронизация: из панели в бота и серверы — как в боте и по расписанию. Панель — истина, в неё не пишем."""
     from app.services.remnawave_sync_service import FullSyncAlreadyRunning, perform_full_sync
 
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     try:
         user_stats, server_stats = await perform_full_sync(db, service)
     except FullSyncAlreadyRunning as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=get_texts(
+            getattr(admin, 'language', None) or 'fa'
+        ).t('CABINET_ADMIN_REMNAWAVE_SYNC_ALREADY_RUNNING', 'A full sync is already running')) from exc
     logger.info('Admin ran full sync', telegram_id=admin.telegram_id)
 
     return SyncResponse(
         success=True,
-        message='Full sync completed',
+        message=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_SYNC_FULL_DONE', 'Full sync completed'),
         data={**user_stats, 'servers': server_stats},
     )
 
@@ -1111,14 +1222,14 @@ async def sync_servers(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> SyncResponse:
     """Sync servers/squads from RemnaWave."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     squads = await service.get_all_squads()
     if not squads:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail='Failed to get squads from RemnaWave',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_SQUADS_FETCH_FAILED', 'Failed to get squads from RemnaWave'),
         )
 
     created, updated, removed = await sync_with_remnawave(db, squads)
@@ -1138,7 +1249,7 @@ async def sync_servers(
 
     return SyncResponse(
         success=True,
-        message='Servers synced successfully',
+        message=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_SERVERS_SYNCED', 'Servers synced successfully'),
         data={
             'created': created,
             'updated': updated,
@@ -1154,15 +1265,15 @@ async def validate_subscriptions(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> SyncResponse:
     """Validate and fix subscriptions."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     stats = await service.validate_and_fix_subscriptions(db)
     logger.info('Admin validated subscriptions', telegram_id=admin.telegram_id)
 
     return SyncResponse(
         success=True,
-        message='Subscriptions validated',
+        message=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_SUBS_VALIDATED', 'Subscriptions validated'),
         data=stats,
     )
 
@@ -1173,15 +1284,15 @@ async def cleanup_subscriptions(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> SyncResponse:
     """Cleanup orphaned subscriptions."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     stats = await service.cleanup_orphaned_subscriptions(db)
     logger.info('Admin cleaned up subscriptions', telegram_id=admin.telegram_id)
 
     return SyncResponse(
         success=True,
-        message='Cleanup completed',
+        message=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_CLEANUP_DONE', 'Cleanup completed'),
         data=stats,
     )
 
@@ -1192,15 +1303,15 @@ async def sync_subscription_statuses(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> SyncResponse:
     """Sync subscription statuses."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     stats = await service.sync_subscription_statuses(db)
     logger.info('Admin synced subscription statuses', telegram_id=admin.telegram_id)
 
     return SyncResponse(
         success=True,
-        message='Subscription statuses synced',
+        message=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_SUB_STATUSES_SYNCED', 'Subscription statuses synced'),
         data=stats,
     )
 
@@ -1211,13 +1322,13 @@ async def get_sync_recommendations(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> SyncResponse:
     """Get sync recommendations."""
-    service = _get_service()
-    _ensure_configured(service)
+    service = _get_service(getattr(admin, 'language', None) or 'fa')
+    _ensure_configured(service, getattr(admin, 'language', None) or 'fa')
 
     data = await service.get_sync_recommendations(db)
 
     return SyncResponse(
         success=True,
-        message='Recommendations retrieved',
+        message=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_REMNAWAVE_RECOMMENDATIONS_RETRIEVED', 'Recommendations retrieved'),
         data=data,
     )

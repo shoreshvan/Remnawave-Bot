@@ -35,7 +35,7 @@ async def resume_addon_cart_from_button(
     cart_data: dict,
 ) -> None:
     """Довести докупку до конца по явному нажатию; при нехватке — снова к пополнению."""
-    texts = get_texts(db_user.language)
+    texts = get_texts(db_user.language or 'fa')
     price = _price_kopeks(cart_data)
 
     if price > 0 and db_user.balance_kopeks < price:
@@ -50,7 +50,7 @@ async def resume_addon_cart_from_button(
         )
         await callback.message.edit_text(
             text,
-            reply_markup=get_insufficient_balance_keyboard_with_cart(db_user.language, missing),
+            reply_markup=get_insufficient_balance_keyboard_with_cart(db_user.language or 'fa', missing),
         )
         await callback.answer()
         return

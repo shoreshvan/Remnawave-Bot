@@ -317,14 +317,14 @@ async def handle_ticket_message_input(message: types.Message, state: FSMContext,
         texts = get_texts(db_user.language or 'fa')
         # Ограничим длину подтверждения чтобы не упереться в лимиты
         safe_title = html.escape(title if len(title) <= 200 else (title[:197] + '...'))
-        creation_text = (
-            f'✅ <b>Тикет #{ticket.id} создан</b>\n\n'
-            f'📝 Заголовок: {safe_title}\n'
-            f'📊 Статус: {ticket.status_emoji} '
-            f'{texts.t("TICKET_STATUS_OPEN", "Открыт")}\n'
-            f'📅 Создан: {format_local_datetime(ticket.created_at, "%d.%m.%Y %H:%M")}\n'
-            + (f'📎 Вложение: {"видео" if media_type == "video" else "фото"}\n' if media_file_id else '')
+        creation_text = texts.t('TICKET_CREATED', '✅ <b>Тикет #{id} создан</b>\n\n📝 Заголовок: {title}\n📊 Статус: {emoji} {status}\n📅 Создан: {date}\n').format(
+            id=ticket.id, title=safe_title, emoji=ticket.status_emoji,
+            status=texts.t('TICKET_STATUS_OPEN', 'Открыт'),
+            date=format_local_datetime(ticket.created_at, '%d.%m.%Y %H:%M'),
         )
+        if media_file_id:
+            key = 'TICKET_ATTACHMENT_VIDEO' if media_type == 'video' else 'TICKET_ATTACHMENT_PHOTO'
+            creation_text += texts.t(key)
 
         data_prompt = await state.get_data()
         prompt_chat_id = data_prompt.get('prompt_chat_id')
@@ -541,23 +541,22 @@ async def view_ticket(callback: types.CallbackQuery, db_user: User, db: AsyncSes
         TicketStatus.ANSWERED.value: texts.t('TICKET_STATUS_ANSWERED', 'Отвечен'),
         TicketStatus.CLOSED.value: texts.t('TICKET_STATUS_CLOSED', 'Закрыт'),
         TicketStatus.PENDING.value: texts.t('TICKET_STATUS_PENDING', 'В ожидании'),
-    }.get(ticket.status, ticket.status)
+    }.get(ticket.status, texts.t('TICKET_STATUS_UNKNOWN', 'Неизвестно'))
 
-    header = (
-        f'🎫 Тикет #{ticket.id}\n\n'
-        f'📝 Заголовок: {html.escape(ticket.title or "")}\n'
-        f'📊 Статус: {ticket.status_emoji} {status_text}\n'
-        f'📅 Создан: {format_local_datetime(ticket.created_at, "%d.%m.%Y %H:%M")}\n\n'
+    header = texts.t('TICKET_VIEW_HEADER', '🎫 Тикет #{id}\n\n📝 Заголовок: {title}\n📊 Статус: {emoji} {status}\n📅 Создан: {date}\n\n').format(
+        id=ticket.id, title=html.escape(ticket.title or ''), emoji=ticket.status_emoji, status=status_text,
+        date=format_local_datetime(ticket.created_at, '%d.%m.%Y %H:%M'),
     )
     message_blocks: list[str] = []
     if ticket.messages:
-        message_blocks.append(f'💬 Сообщения ({len(ticket.messages)}):\n\n')
+        message_blocks.append(texts.t('TICKET_MESSAGES_HEADER', '💬 Сообщения ({count}):\n\n').format(count=len(ticket.messages)))
         for msg in ticket.messages:
-            sender = '👤 Вы' if msg.is_user_message else '🛠️ Поддержка'
+            sender = texts.t('TICKET_SENDER_YOU', '👤 Вы') if msg.is_user_message else texts.t('TICKET_SENDER_SUPPORT', '🛠️ Поддержка')
             block = f'{sender} ({format_local_datetime(msg.created_at, "%d.%m %H:%M")}):\n{html.escape(msg.message_text or "")}\n\n'
             for item in get_ticket_media(msg):
-                label = {'photo': 'фото', 'video': 'видео', 'document': 'файл'}[item['type']]
-                block += f'📎 Вложение: {label}\n\n'
+                key = {'photo': 'TICKET_ATTACHMENT_PHOTO_BLOCK', 'video': 'TICKET_ATTACHMENT_VIDEO_BLOCK',
+                       'document': 'TICKET_ATTACHMENT_DOCUMENT_BLOCK'}[item['type']]
+                block += texts.t(key)
             message_blocks.append(block)
     pages = build_ticket_pages(header, message_blocks, max_len=TICKET_PAGE_MAX_LEN)
     total_pages = len(pages)

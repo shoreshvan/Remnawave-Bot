@@ -126,6 +126,36 @@ EMAIL_FILTER_GROUPS = {
     'expired_email': 'subscription',
 }
 
+_FILTER_TRANSLATION_KEYS = {
+    'all': 'BROADCAST_FILTER_ALL', 'active': 'BROADCAST_FILTER_ACTIVE', 'trial': 'BROADCAST_FILTER_TRIAL',
+    'no': 'BROADCAST_FILTER_NO_SUBSCRIPTION', 'expiring': 'BROADCAST_FILTER_EXPIRING',
+    'expired': 'BROADCAST_FILTER_EXPIRED', 'zero': 'BROADCAST_FILTER_ZERO_TRAFFIC',
+    'active_zero': 'BROADCAST_FILTER_ACTIVE_ZERO', 'trial_zero': 'BROADCAST_FILTER_TRIAL_ZERO',
+    **{key: f'BROADCAST_FILTER_{key.upper()}' for key in CUSTOM_FILTER_LABELS},
+    'all_email': 'BROADCAST_EMAIL_FILTER_ALL', 'email_only': 'BROADCAST_EMAIL_FILTER_EMAIL_ONLY',
+    'telegram_with_email': 'BROADCAST_EMAIL_FILTER_TELEGRAM_WITH_EMAIL',
+    'active_email': 'BROADCAST_EMAIL_FILTER_ACTIVE', 'expired_email': 'BROADCAST_EMAIL_FILTER_EXPIRED',
+}
+
+_AUDIENCE_ERROR_KEYS = {
+    'Invalid audience filter': 'ADMIN_BROADCAST_INVALID_FILTER',
+    'Invalid date comparison': 'ADMIN_BROADCAST_INVALID_DATE_COMPARISON',
+    'Invalid audience date': 'ADMIN_BROADCAST_INVALID_DATE',
+    'Invalid audience comparison': 'ADMIN_BROADCAST_INVALID_COMPARISON',
+    'Invalid traffic comparison': 'ADMIN_BROADCAST_INVALID_TRAFFIC_COMPARISON',
+    'Invalid traffic amount': 'ADMIN_BROADCAST_INVALID_TRAFFIC_AMOUNT',
+    'Invalid user filter': 'ADMIN_BROADCAST_INVALID_USER_FILTER',
+    'Invalid tariff filter': 'ADMIN_BROADCAST_INVALID_TARIFF_FILTER',
+    'Invalid promo group filter': 'ADMIN_BROADCAST_INVALID_PROMO_FILTER',
+    'Invalid broadcast channel': 'ADMIN_BROADCAST_INVALID_CHANNEL',
+}
+
+
+def _audience_error(error: ValueError, language: str) -> str:
+    message = str(error)
+    key = _AUDIENCE_ERROR_KEYS.get(message, 'ADMIN_BROADCAST_INVALID_AUDIENCE')
+    return get_texts(language or 'fa').t(key, 'Invalid broadcast audience')
+
 
 # ============ Helper Functions ============
 
@@ -241,27 +271,28 @@ def _validate_email_target(target: str) -> bool:
     return target in EMAIL_FILTER_LABELS or parse_email_scoped_target(target) is not None
 
 
-async def _ensure_email_scoped_target_exists(db: AsyncSession, target: str) -> None:
+async def _ensure_email_scoped_target_exists(db: AsyncSession, target: str, language: str = 'fa') -> None:
     """Промогруппа/человек из таргета существуют, а у человека есть куда писать.
 
     Без проверки письмо «одному пользователю» без подтверждённой почты молча
     завершалось бы рассылкой на ноль адресатов.
     """
     scoped = parse_email_scoped_target(target)
+    texts = get_texts(language or 'fa')
     if scoped is None:
         return
     kind, target_id = scoped
     if kind == 'promo_group':
         if await db.get(PromoGroup, target_id) is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Promo group not found')
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=texts.t('ADMIN_BROADCAST_PROMO_NOT_FOUND', 'Promo group not found'))
         return
     user = await db.get(User, target_id)
     if user is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='User not found')
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=texts.t('ADMIN_BROADCAST_USER_NOT_FOUND', 'User not found'))
     if not user.email or not user.email_verified:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='User has no verified email')
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=texts.t('ADMIN_BROADCAST_EMAIL_NOT_VERIFIED', 'User has no verified email'))
     if user.status != 'active':
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='User is not active')
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=texts.t('ADMIN_BROADCAST_USER_INACTIVE', 'User is not active'))
 
 
 async def _get_tariff_user_counts(db: AsyncSession) -> dict:
@@ -284,17 +315,17 @@ async def _get_tariff_user_counts(db: AsyncSession) -> dict:
 _MEDIA_CAPTION_LIMIT = 1024
 
 
-def _ensure_media_caption_fits(caption: str) -> None:
+def _ensure_media_caption_fits(caption: str, language: str = 'fa') -> None:
     """Отклонить рассылку с медиа, чью подпись Telegram не примет."""
     from app.utils.message_patch import caption_exceeds_telegram_limit
 
     if caption_exceeds_telegram_limit(caption):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                f'Текст слишком длинный для сообщения с медиа. Максимум {_MEDIA_CAPTION_LIMIT} символов, '
-                'после обработки разметки. Сократите текст или уберите медиафайл.'
-            ),
+            detail=get_texts(language or 'fa').t(
+                'ADMIN_BROADCAST_MEDIA_CAPTION_TOO_LONG',
+                'Media captions may contain at most {maximum} characters after formatting. Shorten the text or remove the media.',
+            ).format(maximum=_MEDIA_CAPTION_LIMIT),
         )
 
 
@@ -327,6 +358,7 @@ async def get_filters(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> BroadcastFiltersResponse:
     """Get all available filters with user counts."""
+    texts = get_texts(getattr(admin, 'language', None) or 'fa')
     # Basic filters
     filters = []
     for key, label in FILTER_LABELS.items():
@@ -338,7 +370,7 @@ async def get_filters(
         filters.append(
             BroadcastFilter(
                 key=key,
-                label=label,
+                label=texts.t(_FILTER_TRANSLATION_KEYS[key], label),
                 count=count,
                 group=FILTER_GROUPS.get(key),
             )
@@ -355,7 +387,7 @@ async def get_filters(
         custom_filters.append(
             BroadcastFilter(
                 key=key,
-                label=label,
+                label=texts.t(_FILTER_TRANSLATION_KEYS[key], label),
                 count=count,
                 group=CUSTOM_FILTER_GROUPS.get(key),
             )
@@ -418,7 +450,7 @@ async def get_buttons(
         buttons.append(
             BroadcastButton(
                 key=key,
-                label=config.get('default_text', key),
+                label=get_texts(getattr(admin, 'language', None) or 'fa').t(config['text_key'], config.get('default_text', key)),
                 default=key in default_buttons,
             )
         )
@@ -439,7 +471,7 @@ async def preview_broadcast(
     if not _validate_target(request.target, tariff_ids):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f'Invalid target: {request.target}',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('ADMIN_BROADCAST_INVALID_TARGET', 'Invalid target: {target}').format(target=request.target),
         )
 
     try:
@@ -448,7 +480,7 @@ async def preview_broadcast(
         logger.error('Failed to get count for target', target=request.target, error=e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail='Failed to count recipients',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('ADMIN_BROADCAST_COUNT_FAILED', 'Failed to count recipients'),
         )
 
     return BroadcastPreviewResponse(target=request.target, count=count)
@@ -466,7 +498,7 @@ async def preview_audience(
     try:
         validate_audience(request.audience, request.channel, tariff_ids, promo_group_ids)
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_audience_error(exc, getattr(admin, 'language', None) or 'fa')) from exc
     count, page = await preview_audience_users(
         db, request.audience, request.channel, request.category, request.offset, request.limit
     )
@@ -553,6 +585,7 @@ async def create_broadcast(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> BroadcastResponse:
     """Create and start a broadcast."""
+    texts = get_texts(getattr(admin, 'language', None) or 'fa')
     # Validate target
     result = await db.execute(select(Tariff.id))
     tariff_ids = {row[0] for row in result.all()}
@@ -560,27 +593,27 @@ async def create_broadcast(
     if not _validate_target(request.target, tariff_ids):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f'Invalid target: {request.target}',
+            detail=texts.t('ADMIN_BROADCAST_INVALID_TARGET', 'Invalid target: {target}').format(target=request.target),
         )
 
     # Validate buttons
     if not _validate_buttons(request.selected_buttons):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='Invalid button key',
+            detail=texts.t('ADMIN_BROADCAST_INVALID_BUTTON', 'Invalid button key'),
         )
 
     message_text = request.message_text.strip()
     if not message_text:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='Message text must not be empty',
+            detail=texts.t('ADMIN_BROADCAST_EMPTY_MESSAGE', 'Message text must not be empty'),
         )
 
     media_payload = request.media
 
     if media_payload:
-        _ensure_media_caption_fits(media_payload.caption or message_text)
+        _ensure_media_caption_fits(media_payload.caption or message_text, texts.language)
 
     # Create broadcast record
     broadcast = BroadcastHistory(
@@ -595,7 +628,7 @@ async def create_broadcast(
         failed_count=0,
         status='queued',
         admin_id=admin.id,
-        admin_name=admin.username or f'Admin #{admin.id}',
+        admin_name=admin.username or texts.t('ADMIN_BROADCAST_ADMIN_FALLBACK', 'Admin #{id}').format(id=admin.id),
         category=request.category,
     )
     db.add(broadcast)
@@ -617,7 +650,7 @@ async def create_broadcast(
         message_text=message_text,
         selected_buttons=request.selected_buttons,
         media=media_config,
-        initiator_name=admin.username or f'Admin #{admin.id}',
+        initiator_name=admin.username or texts.t('ADMIN_BROADCAST_ADMIN_FALLBACK', 'Admin #{id}').format(id=admin.id),
         custom_buttons=[btn.model_dump() for btn in request.custom_buttons] if request.custom_buttons else None,
         category=request.category,
     )
@@ -665,6 +698,7 @@ async def get_email_filters(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> EmailFiltersResponse:
     """Get all available email filters with user counts."""
+    texts = get_texts(getattr(admin, 'language', None) or 'fa')
     filters = []
     total_with_email = 0
 
@@ -678,7 +712,7 @@ async def get_email_filters(
         filters.append(
             EmailFilterItem(
                 key=key,
-                label=label,
+                label=texts.t(_FILTER_TRANSLATION_KEYS[key], label),
                 count=count,
                 group=EMAIL_FILTER_GROUPS.get(key),
             )
@@ -723,7 +757,7 @@ async def preview_email_broadcast(
     if not _validate_email_target(request.target):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f'Invalid email target: {request.target}',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('ADMIN_BROADCAST_INVALID_EMAIL_TARGET', 'Invalid email target: {target}').format(target=request.target),
         )
 
     try:
@@ -732,7 +766,7 @@ async def preview_email_broadcast(
         logger.error('Failed to get email count for target', target=request.target, error=e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail='Failed to count email recipients',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('ADMIN_BROADCAST_EMAIL_COUNT_FAILED', 'Failed to count email recipients'),
         )
 
     return EmailPreviewResponse(target=request.target, count=count)
@@ -770,6 +804,7 @@ async def create_combined_broadcast(
     db: AsyncSession = Depends(get_cabinet_db),
 ) -> BroadcastResponse:
     """Create and start a combined broadcast (telegram/email/both)."""
+    texts = get_texts(getattr(admin, 'language', None) or 'fa')
     # Get tariff IDs for target validation
     result = await db.execute(select(Tariff.id))
     tariff_ids = {row[0] for row in result.all()}
@@ -778,25 +813,25 @@ async def create_combined_broadcast(
         if request.channel == 'both':
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail='Use separate audiences for each channel',
+                detail=texts.t('ADMIN_BROADCAST_SEPARATE_AUDIENCES', 'Use separate audiences for each channel'),
             )
         try:
             promo_group_ids = set((await db.scalars(select(PromoGroup.id))).all())
             validate_audience(request.audience, request.channel, tariff_ids, promo_group_ids)
         except ValueError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=_audience_error(exc, getattr(admin, 'language', None) or 'fa')) from exc
         # Preserve the existing profile-to-email flow: a direct message to one
         # user must fail clearly when their address is no longer deliverable.
         if request.channel == 'email' and len(request.audience.conditions) == 1:
             condition = request.audience.conditions[0]
             if condition.field == 'email_user' and condition.operator == 'eq':
-                await _ensure_email_scoped_target_exists(db, f'user_{condition.value}')
+                await _ensure_email_scoped_target_exists(db, f'user_{condition.value}', texts.language)
     elif not request.target:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Target or audience is required')
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=texts.t('ADMIN_BROADCAST_AUDIENCE_REQUIRED', 'Target or audience is required'))
 
     target = request.target or 'audience'
 
-    admin_name = admin.username or f'Admin #{admin.id}'
+    admin_name = admin.username or texts.t('ADMIN_BROADCAST_ADMIN_FALLBACK', 'Admin #{id}').format(id=admin.id)
 
     # Validate based on channel
     if request.channel in ('telegram', 'both'):
@@ -804,25 +839,25 @@ async def create_combined_broadcast(
         if request.audience is None and not _validate_target(target, tariff_ids):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f'Invalid target: {target}',
+                detail=texts.t('ADMIN_BROADCAST_INVALID_TARGET', 'Invalid target: {target}').format(target=target),
             )
 
         # Validate telegram message
         if not request.message_text or not request.message_text.strip():
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail='Message text is required for Telegram broadcast',
+                detail=texts.t('ADMIN_BROADCAST_TELEGRAM_MESSAGE_REQUIRED', 'Message text is required for Telegram broadcast'),
             )
 
         # Та же граница, что у POST '' выше: именно этот эндпоинт использует кабинет.
         if request.media:
-            _ensure_media_caption_fits(request.media.caption or request.message_text.strip())
+            _ensure_media_caption_fits(request.media.caption or request.message_text.strip(), texts.language)
 
         # Validate buttons
         if not _validate_buttons(request.selected_buttons):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail='Invalid button key',
+                detail=texts.t('ADMIN_BROADCAST_INVALID_BUTTON', 'Invalid button key'),
             )
 
     if request.channel in ('email', 'both'):
@@ -830,22 +865,22 @@ async def create_combined_broadcast(
         if request.channel == 'email' and request.audience is None and not _validate_email_target(target):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f'Invalid email target: {target}',
+                detail=texts.t('ADMIN_BROADCAST_INVALID_EMAIL_TARGET', 'Invalid email target: {target}').format(target=target),
             )
         if request.channel == 'email' and request.audience is None:
-            await _ensure_email_scoped_target_exists(db, target)
+            await _ensure_email_scoped_target_exists(db, target, texts.language)
 
         # Validate email fields
         if not request.email_subject or not request.email_subject.strip():
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail='Email subject is required for email broadcast',
+                detail=texts.t('ADMIN_BROADCAST_EMAIL_SUBJECT_REQUIRED', 'Email subject is required for email broadcast'),
             )
 
         if not request.email_html_content or not request.email_html_content.strip():
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail='Email HTML content is required for email broadcast',
+                detail=texts.t('ADMIN_BROADCAST_EMAIL_BODY_REQUIRED', 'Email HTML content is required for email broadcast'),
             )
 
     media_payload = request.media
@@ -940,7 +975,7 @@ async def get_broadcast(
     if not broadcast:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Broadcast not found',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('ADMIN_BROADCAST_NOT_FOUND', 'Broadcast not found'),
         )
     return _serialize_broadcast(broadcast)
 
@@ -956,13 +991,13 @@ async def stop_broadcast(
     if not broadcast:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Broadcast not found',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('ADMIN_BROADCAST_NOT_FOUND', 'Broadcast not found'),
         )
 
     if broadcast.status not in {'queued', 'in_progress', 'cancelling'}:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='Broadcast is not running',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('ADMIN_BROADCAST_NOT_RUNNING', 'Broadcast is not running'),
         )
 
     # Try to stop both telegram and email broadcasts (one or both may be running)

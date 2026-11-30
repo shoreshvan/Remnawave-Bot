@@ -245,3 +245,14 @@ def test_admin_analysis_formats_exact_persian_amounts(persian):
     assert '1٬000.25 تومان' in result
     assert '300 تومان' in result
     assert '₽' not in result
+
+
+def test_admin_analysis_labels_reward_reasons_in_persian(persian):
+    analysis = {'details': {'earnings_by_reason': {
+        'referral_registration_reward': {'count': 1, 'total': 10000},
+        'referral_days_reward': {'count': 2, 'total': 0},
+        'future_internal_reason': {'count': 1, 'total': 0},
+    }}}
+    text = ReferralWithdrawalService().format_analysis_for_admin(analysis, 'fa')
+    assert 'پاداش ثبت‌نام' in text and 'روزهای اشتراک' in text and 'سایر پاداش‌های دعوت' in text
+    assert 'referral_' not in text and 'future_internal_reason' not in text

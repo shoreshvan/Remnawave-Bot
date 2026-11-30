@@ -357,7 +357,7 @@ class NowpaymentsPaymentMixin:
                                 'مبلغ مورد انتظار: {expected}\nمبلغ واریزی: {paid} {currency}\nشناسهٔ کاربر: {user_id}',
                             ).format(
                                 order_id=html.escape(str(payment.order_id)),
-                                expected=settings.format_price(payment.amount_kopeks),
+                                expected=settings.format_price(payment.amount_kopeks, round_kopeks=False),
                                 paid=html.escape(str(payload.get('actually_paid'))),
                                 currency=html.escape(str(payload.get('pay_currency') or '')),
                                 user_id=payment.user_id,

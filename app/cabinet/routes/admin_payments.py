@@ -42,7 +42,7 @@ router = APIRouter(prefix='/admin/payments', tags=['Cabinet Admin Payments'])
 
 
 class PendingPaymentResponse(BaseModel):
-    """Pending payment details."""
+    """جزئیات پرداخت در انتظار."""
 
     id: int
     source: Literal['provider', 'landing'] = 'provider'
@@ -70,7 +70,7 @@ class PendingPaymentResponse(BaseModel):
 
 
 class PendingPaymentListResponse(BaseModel):
-    """Paginated list of pending payments."""
+    """فهرست صفحه‌بندی‌شده پرداخت‌های در انتظار."""
 
     items: list[PendingPaymentResponse]
     total: int
@@ -80,7 +80,7 @@ class PendingPaymentListResponse(BaseModel):
 
 
 class ManualCheckResponse(BaseModel):
-    """Response after manual payment status check."""
+    """نتیجه بررسی دستی وضعیت پرداخت."""
 
     success: bool
     message: str
@@ -91,14 +91,14 @@ class ManualCheckResponse(BaseModel):
 
 
 class PaymentsStatsResponse(BaseModel):
-    """Statistics about pending payments."""
+    """آمار پرداخت‌های در انتظار."""
 
     total_pending: int
     by_method: dict
 
 
 class SearchStatsResponse(BaseModel):
-    """Statistics for payment search results."""
+    """آمار نتایج جست‌وجوی پرداخت."""
 
     total: int
     pending: int
@@ -110,7 +110,7 @@ class SearchStatsResponse(BaseModel):
 # ============ Helper functions ============
 
 
-def _get_status_info(record: PendingPayment) -> tuple[str, str]:
+def _get_status_info_legacy(record: PendingPayment) -> tuple[str, str]:
     """Get status emoji and text for a pending payment."""
     status_str = (record.status or '').lower()
 
@@ -293,7 +293,43 @@ def _get_payment_url(record: PendingPayment) -> str | None:
     return payment_url
 
 
-def _extract_decline_reason(record: PendingPayment) -> str | None:
+def _get_status_info(record: PendingPayment, language: str = 'ru') -> tuple[str, str]:
+    if record.method in {PaymentMethod.ATLASPAY, PaymentMethod.HOOSHPAY, PaymentMethod.TONPAYS, PaymentMethod.NOWPAYMENTS}:
+        from .balance import _get_status_info_legacy as get_balance_status
+
+        emoji, label = get_balance_status(record)
+    else:
+        emoji, label = _get_status_info_legacy(record)
+    if language != 'fa':
+        return emoji, label
+    keys = {
+        'Тестовый платёж — баланс не пополнен': 'CABINET_ADMIN_PAYMENTS_TEST_PAYMENT',
+        'Оплачено': 'ADMIN_PAYMENT_STATUS_PAID',
+        'Ожидает оплаты': 'ADMIN_PAYMENT_STATUS_PENDING',
+        'Обрабатывается': 'ADMIN_PAYMENT_STATUS_PROCESSING',
+        'Ошибка': 'ADMIN_PAYMENT_STATUS_FAILED',
+        'Ошибка оплаты': 'CABINET_PAYMENT_STATUS_FAILED',
+        'Отменено': 'ADMIN_PAYMENT_STATUS_CANCELED',
+        'Неизвестно': 'ADMIN_PAYMENT_STATUS_UNKNOWN',
+        'На удержании': 'ADMIN_PAYMENT_STATUS_ON_HOLD',
+        'Ожидает проверки': 'CABINET_ADMIN_PAYMENTS_AWAITING_REVIEW',
+        'Возвращено': 'CABINET_PAYMENT_STATUS_REFUNDED',
+        'Истёк': 'ADMIN_PAYMENT_STATUS_EXPIRED',
+        'Отклонено': 'CABINET_PAYMENT_STATUS_REJECTED',
+        'Авторизовано': 'CABINET_ADMIN_PAYMENTS_AUTHORIZED',
+        'Отменён': 'ADMIN_PAYMENT_STATUS_CANCELED',
+        'Несовпадение суммы': 'CABINET_PAYMENT_STATUS_AMOUNT_MISMATCH',
+        'Ожидает подтверждения': 'CABINET_PAYMENT_STATUS_CONFIRMING',
+        'Требуется действие': 'CABINET_PAYMENT_STATUS_ACTION_REQUIRED',
+        'Проверка недоплаты': 'CABINET_PAYMENT_STATUS_UNDERPAID_REVIEW',
+        'Требуется проверка': 'CABINET_PAYMENT_STATUS_REVIEW',
+        'Подтверждается сетью': 'CABINET_PAYMENT_STATUS_NETWORK_CONFIRMING',
+        'Возвращён': 'CABINET_PAYMENT_STATUS_REFUNDED',
+    }
+    return emoji, get_texts(language).t(keys[label])
+
+
+def _extract_decline_reason(record: PendingPayment, language: str = 'ru') -> str | None:
     """Достаёт причину отклонения платежа из callback_payload (EtoPlatezhi и др.)."""
     status = (record.status or '').lower()
     if status not in ('declined', 'decline', 'error', 'failed'):
@@ -317,6 +353,11 @@ def _extract_decline_reason(record: PendingPayment) -> str | None:
     op = data.get('operation') if isinstance(data.get('operation'), dict) else {}
     code = op.get('code') or data.get('decline_code')
     msg = op.get('message') or data.get('decline_message') or op.get('description')
+    if language == 'fa' and (msg or code):
+        texts = get_texts(language)
+        if code:
+            return texts.t('CABINET_ADMIN_PAYMENTS_DECLINED_WITH_CODE').format(code=code)
+        return texts.t('CABINET_ADMIN_PAYMENTS_DECLINED_NO_DETAILS')
     if msg and code:
         return f'{msg} (код {code})'
     if msg:
@@ -326,15 +367,19 @@ def _extract_decline_reason(record: PendingPayment) -> str | None:
     return None
 
 
-def _record_to_response(record: PendingPayment) -> PendingPaymentResponse:
+def _record_to_response(record: PendingPayment, language: str = 'ru') -> PendingPaymentResponse:
     """Convert PendingPayment to API response."""
     sandbox = record.method == PaymentMethod.CISPAY and bool(getattr(record.payment, 'is_sandbox', False))
-    status_emoji, status_text = _get_status_info(record)
+    status_emoji, status_text = _get_status_info(record, language)
     return PendingPaymentResponse(
         id=record.local_id,
         source=record.source,
         method=record.method.value,
-        method_display=method_display_name(record.method) + (' · Лендинг' if record.source == 'landing' else ''),
+        method_display=method_display_name(record.method) + (
+            (' · ' + get_texts(language).t('CABINET_ADMIN_PAYMENTS_LANDING'))
+            if record.source == 'landing' and language == 'fa'
+            else (' · Лендинг' if record.source == 'landing' else '')
+        ),
         identifier=record.identifier,
         amount_kopeks=record.amount_kopeks,
         amount_rubles=record.amount_kopeks / 100,
@@ -350,18 +395,19 @@ def _record_to_response(record: PendingPayment) -> PendingPaymentResponse:
         user_telegram_id=record.user.telegram_id if record.user else None,
         user_username=record.user.username if record.user else None,
         user_email=record.user.email if record.user else None,
-        decline_reason=_extract_decline_reason(record),
+        decline_reason=_extract_decline_reason(record, language),
     )
 
 
 # ============ Routes ============
 
 
-@router.get('', response_model=PendingPaymentListResponse)
+@router.get('', response_model=PendingPaymentListResponse, summary='فهرست پرداخت‌های در انتظار',
+            description='نمایش پرداخت‌های در انتظار برای بررسی ادمین.')
 async def get_all_pending_payments(
-    page: int = Query(1, ge=1, description='Page number'),
-    per_page: int = Query(20, ge=1, le=100, description='Items per page'),
-    method_filter: str | None = Query(None, description='Filter by payment method'),
+    page: int = Query(1, ge=1, description='شماره صفحه'),
+    per_page: int = Query(20, ge=1, le=100, description='تعداد در هر صفحه'),
+    method_filter: str | None = Query(None, description='فیلتر بر اساس روش پرداخت'),
     admin: User = Depends(require_permission('payments:read')),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
@@ -383,7 +429,7 @@ async def get_all_pending_payments(
     start_idx = (page - 1) * per_page
     page_payments = all_pending[start_idx : start_idx + per_page]
 
-    items = [_record_to_response(p) for p in page_payments]
+    items = [_record_to_response(p, getattr(admin, 'language', None) or 'fa') for p in page_payments]
 
     return PendingPaymentListResponse(
         items=items,
@@ -394,7 +440,8 @@ async def get_all_pending_payments(
     )
 
 
-@router.get('/stats', response_model=PaymentsStatsResponse)
+@router.get('/stats', response_model=PaymentsStatsResponse, summary='آمار پرداخت‌های در انتظار',
+            description='نمایش تعداد پرداخت‌های در انتظار به تفکیک روش پرداخت.')
 async def get_payments_stats(
     admin: User = Depends(require_permission('payments:read')),
     db: AsyncSession = Depends(get_cabinet_db),
@@ -415,18 +462,19 @@ async def get_payments_stats(
     )
 
 
-@router.get('/search', response_model=PendingPaymentListResponse)
+@router.get('/search', response_model=PendingPaymentListResponse, summary='جست‌وجوی پرداخت‌ها',
+            description='جست‌وجوی پرداخت‌ها با فیلتر وضعیت، روش و بازه زمانی.')
 async def search_payments_endpoint(
     search: str | None = Query(
-        None, max_length=256, description='Search query (invoice, @username, telegram_id, email)'
+        None, max_length=256, description='عبارت جست‌وجو (invoice، @username، telegram_id، email)'
     ),
-    status_filter: str = Query('all', description='Status filter: all, pending, paid, cancelled'),
-    method_filter: str | None = Query(None, description='Filter by payment method'),
-    period: str = Query('24h', description='Period preset: 24h, 7d, 30d, all'),
-    date_from: datetime | None = Query(None, description='Custom range start (ISO 8601)'),
-    date_to: datetime | None = Query(None, description='Custom range end (ISO 8601)'),
-    page: int = Query(1, ge=1, description='Page number'),
-    per_page: int = Query(20, ge=1, le=100, description='Items per page'),
+    status_filter: str = Query('all', description='فیلتر وضعیت: all، pending، paid، cancelled'),
+    method_filter: str | None = Query(None, description='فیلتر بر اساس روش پرداخت'),
+    period: str = Query('24h', description='بازه زمانی: 24h، 7d، 30d، all'),
+    date_from: datetime | None = Query(None, description='شروع بازه دلخواه (ISO 8601)'),
+    date_to: datetime | None = Query(None, description='پایان بازه دلخواه (ISO 8601)'),
+    page: int = Query(1, ge=1, description='شماره صفحه'),
+    per_page: int = Query(20, ge=1, le=100, description='تعداد در هر صفحه'),
     admin: User = Depends(require_permission('payments:read')),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
@@ -459,7 +507,10 @@ async def search_payments_endpoint(
     if date_from is not None and date_from < min_allowed:
         date_from = min_allowed
     if date_from is not None and date_to is not None and date_from > date_to:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='date_from must be before date_to')
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_PAYMENTS_DATE_FROM_AFTER_TO'),
+        )
 
     params = SearchParams(
         search=search.strip() if search else None,
@@ -474,7 +525,7 @@ async def search_payments_endpoint(
 
     page_items, total = await search_payments(db, params)
     pages = math.ceil(total / per_page) if total > 0 else 1
-    items = [_record_to_response(p) for p in page_items]
+    items = [_record_to_response(p, getattr(admin, 'language', None) or 'fa') for p in page_items]
 
     return PendingPaymentListResponse(
         items=items,
@@ -485,16 +536,17 @@ async def search_payments_endpoint(
     )
 
 
-@router.get('/search/stats', response_model=SearchStatsResponse)
+@router.get('/search/stats', response_model=SearchStatsResponse, summary='آمار جست‌وجوی پرداخت‌ها',
+            description='نمایش آمار پرداخت‌های مطابق فیلترهای جست‌وجو.')
 async def search_payments_stats_endpoint(
     search: str | None = Query(
-        None, max_length=256, description='Search query (invoice, @username, telegram_id, email)'
+        None, max_length=256, description='عبارت جست‌وجو (invoice، @username، telegram_id، email)'
     ),
-    status_filter: str = Query('all', description='Status filter: all, pending, paid, cancelled'),
-    method_filter: str | None = Query(None, description='Filter by payment method'),
-    period: str = Query('24h', description='Period preset: 24h, 7d, 30d, all'),
-    date_from: datetime | None = Query(None, description='Custom range start (ISO 8601)'),
-    date_to: datetime | None = Query(None, description='Custom range end (ISO 8601)'),
+    status_filter: str = Query('all', description='فیلتر وضعیت: all، pending، paid، cancelled'),
+    method_filter: str | None = Query(None, description='فیلتر بر اساس روش پرداخت'),
+    period: str = Query('24h', description='بازه زمانی: 24h، 7d، 30d، all'),
+    date_from: datetime | None = Query(None, description='شروع بازه دلخواه (ISO 8601)'),
+    date_to: datetime | None = Query(None, description='پایان بازه دلخواه (ISO 8601)'),
     admin: User = Depends(require_permission('payments:read')),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
@@ -527,7 +579,10 @@ async def search_payments_stats_endpoint(
     if date_from is not None and date_from < min_allowed:
         date_from = min_allowed
     if date_from is not None and date_to is not None and date_from > date_to:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='date_from must be before date_to')
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_PAYMENTS_DATE_FROM_AFTER_TO'),
+        )
 
     params = SearchParams(
         search=search.strip() if search else None,
@@ -549,7 +604,8 @@ async def search_payments_stats_endpoint(
     )
 
 
-@router.get('/{method}/{payment_id}', response_model=PendingPaymentResponse)
+@router.get('/{method}/{payment_id}', response_model=PendingPaymentResponse, summary='جزئیات پرداخت',
+            description='نمایش جزئیات پرداخت با روش و شناسه پرداخت.')
 async def get_pending_payment_details(
     method: str,
     payment_id: int,
@@ -563,7 +619,7 @@ async def get_pending_payment_details(
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='Invalid payment method',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_PAYMENTS_INVALID_METHOD'),
         )
 
     record = await get_payment_record(db, payment_method, payment_id, source=source)
@@ -571,13 +627,14 @@ async def get_pending_payment_details(
     if not record:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Payment not found',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_PAYMENTS_NOT_FOUND'),
         )
 
-    return _record_to_response(record)
+    return _record_to_response(record, getattr(admin, 'language', None) or 'fa')
 
 
-@router.post('/{method}/{payment_id}/check', response_model=ManualCheckResponse)
+@router.post('/{method}/{payment_id}/check', response_model=ManualCheckResponse, summary='بررسی دستی پرداخت',
+             description='بررسی و به‌روزرسانی وضعیت پرداخت در صورت امکان.')
 async def check_payment_status(
     method: str,
     payment_id: int,
@@ -591,7 +648,7 @@ async def check_payment_status(
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail='Invalid payment method',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_PAYMENTS_INVALID_METHOD'),
         )
 
     # Get current record
@@ -600,15 +657,15 @@ async def check_payment_status(
     if not record:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail='Payment not found',
+            detail=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_PAYMENTS_NOT_FOUND'),
         )
 
     # Check if manual check is available
     if not _is_checkable(record):
         return ManualCheckResponse(
             success=False,
-            message='Ручная проверка недоступна для этого платежа',
-            payment=_record_to_response(record),
+            message=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_PAYMENTS_CHECK_NOT_AVAILABLE'),
+            payment=_record_to_response(record, getattr(admin, 'language', None) or 'fa'),
             status_changed=False,
         )
 
@@ -626,16 +683,18 @@ async def check_payment_status(
     if not updated:
         return ManualCheckResponse(
             success=False,
-            message='Не удалось проверить статус платежа',
-            payment=_record_to_response(record),
+            message=get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_PAYMENTS_CHECK_FAILED'),
+            payment=_record_to_response(record, getattr(admin, 'language', None) or 'fa'),
             status_changed=False,
         )
 
     status_changed = updated.status != old_status or updated.is_paid != old_is_paid
 
     if status_changed:
-        _, new_status_text = _get_status_info(updated)
-        message = f'Статус обновлён: {new_status_text}'
+        _, new_status_text = _get_status_info(updated, getattr(admin, 'language', None) or 'fa')
+        message = get_texts(getattr(admin, 'language', None) or 'fa').t(
+            'CABINET_ADMIN_PAYMENTS_CHECK_STATUS_UPDATED'
+        ).format(new_status_text=new_status_text)
         logger.info(
             'Admin checked payment /',
             admin_id=admin.id,
@@ -645,12 +704,12 @@ async def check_payment_status(
             status=updated.status,
         )
     else:
-        message = 'Статус не изменился'
+        message = get_texts(getattr(admin, 'language', None) or 'fa').t('CABINET_ADMIN_PAYMENTS_CHECK_NO_CHANGES')
 
     return ManualCheckResponse(
         success=True,
         message=message,
-        payment=_record_to_response(updated),
+        payment=_record_to_response(updated, getattr(admin, 'language', None) or 'fa'),
         status_changed=status_changed,
         old_status=old_status,
         new_status=updated.status,

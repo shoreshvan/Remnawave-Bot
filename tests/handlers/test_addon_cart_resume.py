@@ -34,6 +34,19 @@ APP_ROOT = Path(__file__).resolve().parents[2] / 'app'
 ADDON_MODES = {'add_traffic', 'add_devices'}
 
 
+@pytest.mark.asyncio
+async def test_addon_cart_shortfall_without_language_is_persian(monkeypatch):
+    from app.handlers.subscription import addon_cart
+
+    monkeypatch.setattr(addon_cart, 'get_insufficient_balance_keyboard_with_cart', MagicMock(return_value=None))
+    callback = SimpleNamespace(message=SimpleNamespace(edit_text=AsyncMock()), answer=AsyncMock())
+    user = SimpleNamespace(language=None, balance_kopeks=100025)
+    await addon_cart.resume_addon_cart_from_button(callback, user, AsyncMock(), {'price_kopeks': 200050})
+    text = callback.message.edit_text.await_args.args[0]
+    assert 'موجودی' in text and '2,000.5 تومان' in text and '1,000.25 تومان' in text
+    addon_cart.get_insufficient_balance_keyboard_with_cart.assert_called_once_with('fa', 100025)
+
+
 class _MockRedis(SequentialPipelineMixin):
     def __init__(self):
         self.storage: dict[str, str] = {}

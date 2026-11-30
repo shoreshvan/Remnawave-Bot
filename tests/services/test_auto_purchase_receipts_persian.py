@@ -26,6 +26,29 @@ def test_daily_receipt_shows_exact_amount_charged(persian):
     assert 'مبلغ کسرشده برای روز اول: 12,345.67 تومان' in message
 
 
+@pytest.mark.parametrize(('function_name', 'key'), [
+    ('_auto_add_devices', 'AUTO_PURCHASE_DEVICES_SUCCESS'),
+    ('_auto_add_traffic', 'AUTO_PURCHASE_TRAFFIC_SUCCESS'),
+    ('try_resume_disabled_daily_after_topup', 'DAILY_SUBSCRIPTION_RESUMED_AFTER_TOPUP'),
+])
+def test_auto_purchase_notice_shows_exact_toman(persian, function_name, key):
+    tree = ast.parse(inspect.getsource(getattr(auto, function_name)))
+    expression = next(
+        node.value for node in ast.walk(tree)
+        if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'message' for target in node.targets)
+        and key in ast.unparse(node.value)
+    )
+    message = eval(compile(ast.Expression(expression), '<notification>', 'eval'), {
+        'texts': persian, 'settings': auto.settings, 'html': html, 'manual': False,
+        'price_kopeks': 200050, 'daily_price': 200050, 'devices_to_add': 1, 'traffic_gb': 10,
+        'subscription': SimpleNamespace(device_limit=3, traffic_limit_gb=20),
+        'tariff': SimpleNamespace(name='ویژه'), 'user': SimpleNamespace(balance_kopeks=100025),
+    })
+    assert '2,000.5 تومان' in message and '₽' not in message
+    if function_name == 'try_resume_disabled_daily_after_topup':
+        assert '1,000.25 تومان' in message
+
+
 @pytest.mark.parametrize('count', [1, 30, 100])
 def test_production_receipt_templates(persian, count):
     # Evaluate the actual production expressions, including their format arguments.

@@ -108,6 +108,16 @@ def test_classic_purchase_history_is_persian(persian):
 
 
 @pytest.mark.parametrize(('stored', 'expected'), [
+    ('Покупка подписки на 30 дней (администратор)', 'خرید اشتراک به مدت 30 روز (توسط ادمین)'),
+    ('Продление подписки на 30 дней (администратор)', 'تمدید اشتراک به مدت 30 روز (توسط ادمین)'),
+    ('Продление подписки на 30 дней (طرح ویژه)', 'تمدید اشتراک «طرح ویژه» به مدت 30 روز'),
+])
+def test_legacy_admin_and_named_renewal_receipts(stored, expected, persian):
+    assert localize_transaction_description(stored, 'fa') == expected
+    assert localize_transaction_description(stored, 'ru') == stored
+
+
+@pytest.mark.parametrize(('stored', 'expected'), [
     ("Переход на суточный тариф 'ویژه'", "تغییر به تعرفهٔ روزانهٔ 'ویژه'"),
     ("Переход на тариф 'ویژه' (доплата за 15 дней) (скидка 10%)",
      "تغییر به تعرفهٔ 'ویژه' (پرداخت اضافی برای 15 روز) (تخفیف ⁦10%⁩)"),

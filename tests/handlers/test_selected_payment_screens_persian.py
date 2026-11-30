@@ -46,6 +46,17 @@ async def test_invoice_creation_screen_and_failure(persian, monkeypatch, provide
 
 
 @pytest.mark.asyncio
+async def test_nowpayments_displays_exact_toman_amount(persian, monkeypatch):
+    create = AsyncMock(return_value={'payment_url': 'https://pay.example/invoice', 'order_id': 'order'})
+    monkeypatch.setattr(nowpayments, 'PaymentService', lambda: SimpleNamespace(create_nowpayments_payment=create))
+    message = SimpleNamespace(answer=AsyncMock())
+    await nowpayments._create_nowpayments_payment_and_respond(
+        message, SimpleNamespace(id=7, telegram_id=77, language='fa'), AsyncMock(), 200050,
+    )
+    assert '2٬000.5 تومان' in message.answer.await_args.args[0]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('after_download', [False, True])
 @pytest.mark.parametrize('limit', [1024 * 1024, 512 * 1024])
 async def test_tonpays_receipt_limit_message_tracks_configuration(persian, monkeypatch, after_download, limit):
@@ -107,6 +118,32 @@ async def test_tonpays_card_change(persian, monkeypatch, outcome):
         buttons = sent.await_args.kwargs['reply_markup'].inline_keyboard
         assert buttons[0][0].callback_data == 'tonpays_check|order-test'
         assert buttons[1][0].text == '🔄 تعویض کارت'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('provider', ['atlaspay', 'hooshpay', 'nowpayments', 'tonpays'])
+@pytest.mark.parametrize(('amount', 'expected'), [(100, '2٬000.5'), (500000, '4٬000.25')])
+async def test_topup_limit_errors_show_exact_amount(persian, monkeypatch, provider, amount, expected):
+    module = {'atlaspay': atlaspay, 'hooshpay': hooshpay, 'nowpayments': nowpayments, 'tonpays': tonpays}[provider]
+    monkeypatch.setattr(module.settings, f'{provider.upper()}_MIN_AMOUNT_KOPEKS', 200050)
+    monkeypatch.setattr(module.settings, f'{provider.upper()}_MAX_AMOUNT_KOPEKS', 400025)
+    message = SimpleNamespace(answer=AsyncMock())
+    await getattr(module, f'process_{provider}_payment_amount')(
+        message, SimpleNamespace(language='fa'), AsyncMock(), amount, AsyncMock()
+    )
+    assert expected in message.answer.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_tonpays_changed_card_keeps_exact_amount(persian, monkeypatch):
+    payment = SimpleNamespace(final_amount_kopeks=260025, amount_kopeks=250000,
+                              card_number='1234567890123456', card_name='نام')
+    monkeypatch.setattr(tonpays, 'PaymentService', lambda bot: SimpleNamespace(
+        change_tonpays_card=AsyncMock(return_value={'payment': payment})))
+    callback = SimpleNamespace(data='tonpays_card|order-test', bot=None, answer=AsyncMock(),
+                               message=SimpleNamespace(edit_text=AsyncMock()))
+    await tonpays.handle_tonpays_new_card(callback, SimpleNamespace(language='fa'), AsyncMock(), AsyncMock())
+    assert '2٬600.25 تومان' in callback.message.edit_text.await_args.args[0]
 
 
 @pytest.mark.asyncio
