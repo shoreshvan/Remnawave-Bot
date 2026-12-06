@@ -1360,7 +1360,12 @@ async def update_user_subscription(
         from app.services.cispay_recurrent_guard import require_no_cispay
 
         try:
-            await require_no_cispay(db, user_id=user_id, subscription_id=subscription.id)
+            # Traffic preparation uses a separate migration transaction which
+            # locks this same user. Defer the outer lock until it has finished.
+            await require_no_cispay(
+                db, user_id=user_id, subscription_id=subscription.id,
+                lock_user=not (request.action == 'add_traffic' and subscription.traffic_limit_gb),
+            )
         except ValueError as error:
             await db.rollback()
             raise HTTPException(status_code=409, detail=texts.t('PURCHASE_AUTOPAY_CONFLICT', str(error))) from None
@@ -1882,6 +1887,11 @@ async def update_user_subscription(
         accounting_panel = None
         if subscription.traffic_limit_gb:
             subscription, accounting_panel = await prepare_traffic_purchase(db, subscription)
+            try:
+                await require_no_cispay(db, user_id=user_id, subscription_id=subscription.id)
+            except ValueError as error:
+                await db.rollback()
+                raise HTTPException(status_code=409, detail=texts.t('PURCHASE_AUTOPAY_CONFLICT', str(error))) from None
         await add_subscription_traffic(db, subscription, request.traffic_gb, panel=accounting_panel)
 
         # Реактивируем подписку если она была DISABLED/EXPIRED (например, после LIMITED/EXPIRED в RemnaWave)
