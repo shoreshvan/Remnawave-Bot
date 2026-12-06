@@ -29,6 +29,19 @@ def _config(**kwargs) -> BroadcastConfig:
     return BroadcastConfig(**defaults)
 
 
+def test_standard_broadcast_uses_recipient_language_and_preserves_custom_label():
+    config = _config(selected_buttons=['home'], custom_buttons=[
+        {'label': 'پیگیری', 'action_type': 'callback', 'action_value': 'track'},
+    ])
+    factory = BroadcastService()._localized_keyboard_factory(config, {101: 'fa', 102: 'ru', 103: 'fa'})
+    persian = factory(101)
+    russian = factory(102)
+    assert persian.inline_keyboard[0][0].text == '🏠 صفحه اصلی'
+    assert russian.inline_keyboard[0][0].text != persian.inline_keyboard[0][0].text
+    assert russian.inline_keyboard[1][0].text == persian.inline_keyboard[1][0].text == 'پیگیری'
+    assert factory(103) is persian
+
+
 async def test_keyboard_factory_builds_personal_keyboard_per_recipient(monkeypatch):
     """Каждому получателю уходит своя клавиатура, а не одна общая."""
     service = BroadcastService()

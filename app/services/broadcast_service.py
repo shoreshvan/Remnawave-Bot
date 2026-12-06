@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import functools
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import InterfaceError, SQLAlchemyError
 
 from app.database.database import AsyncSessionLocal
+from app.localization.loader import DEFAULT_LANGUAGE
 from app.database.models import BroadcastHistory, Subscription, SubscriptionStatus, User, UserStatus
 from app.handlers.admin.messages import (
     create_broadcast_keyboard,
@@ -239,11 +240,19 @@ class BroadcastService:
                 broadcast.blocked_count = 0
                 await session.commit()
 
-            # _fetch_recipients теперь возвращает list[int] (telegram_id), а не ORM-объекты
+            languages = {} if config.selected_buttons and not config.keyboard_factory else None
             if config.recipient_ids is not None:
                 recipient_ids: list[int] = list(config.recipient_ids)
+                if languages is not None:
+                    async with AsyncSessionLocal() as session:
+                        for offset in range(0, len(recipient_ids), 1000):
+                            rows = await session.execute(select(User.telegram_id, User.language).where(
+                                User.telegram_id.in_(recipient_ids[offset:offset + 1000])
+                            ))
+                            languages.update({tid: lang or DEFAULT_LANGUAGE for tid, lang in rows})
             else:
-                recipient_ids = await self._fetch_recipients(config.target, config.category, config.audience)
+                recipient_ids = await self._fetch_recipients(config.target, config.category, config.audience,
+                                                            languages=languages)
 
             async with AsyncSessionLocal() as session:
                 broadcast = await session.get(BroadcastHistory, broadcast_id)
@@ -263,6 +272,8 @@ class BroadcastService:
                 await self._mark_finished(broadcast_id, sent_count, failed_count, blocked_count, cancelled=False)
                 return
 
+            if languages is not None:
+                config = replace(config, keyboard_factory=self._localized_keyboard_factory(config, languages))
             keyboard = (
                 None
                 if config.keyboard_factory
@@ -314,7 +325,8 @@ class BroadcastService:
             await self._mark_failed(broadcast_id, sent_count, failed_count, blocked_count)
 
     async def _fetch_recipients(
-        self, target: str, category: str = 'system', audience: BroadcastAudience | None = None
+        self, target: str, category: str = 'system', audience: BroadcastAudience | None = None,
+        *, languages: dict[int, str] | None = None,
     ) -> list[int]:
         """Загружает получателей и возвращает список telegram_id (скаляры, не ORM-объекты).
 
@@ -325,18 +337,19 @@ class BroadcastService:
         async with AsyncSessionLocal() as session:
             if audience is not None:
                 users_orm = await select_audience_users(session, audience, 'telegram', category)
-                return [u.telegram_id for u in users_orm if u.telegram_id is not None]
-            if target.startswith('custom_'):
-                criteria = target[len('custom_') :]
-                users_orm = await get_custom_users(session, criteria)
             else:
-                users_orm = await get_target_users(session, target)
+                if target.startswith('custom_'):
+                    criteria = target[len('custom_') :]
+                    users_orm = await get_custom_users(session, criteria)
+                else:
+                    users_orm = await get_target_users(session, target)
 
-            # Filter by user notification preferences based on broadcast category
-            from app.utils.notification_prefs import filter_users_by_broadcast_category
+                from app.utils.notification_prefs import filter_users_by_broadcast_category
 
-            # category == 'system' → no filtering, sent to everyone
-            users_orm = filter_users_by_broadcast_category(users_orm, category)
+                users_orm = filter_users_by_broadcast_category(users_orm, category)
+            if languages is not None:
+                languages.update({u.telegram_id: u.language or DEFAULT_LANGUAGE for u in users_orm
+                                  if u.telegram_id is not None})
 
             # Извлекаем telegram_id сразу, пока сессия жива.
             # После выхода из блока ORM-объекты станут detached.
@@ -495,14 +508,22 @@ class BroadcastService:
         _log_bad_request_summary(bad_request_causes, broadcast_id=broadcast_id)
         return sent_count, failed_count, blocked_count, False
 
+    def _localized_keyboard_factory(self, config, languages):
+        @functools.lru_cache(maxsize=32)
+        def for_language(language):
+            return self._build_keyboard(config.selected_buttons, config.custom_buttons, language)
+
+        return lambda telegram_id: for_language(languages.get(telegram_id) or DEFAULT_LANGUAGE)
+
     def _build_keyboard(
         self,
         selected_buttons: list[str] | None,
         custom_buttons: list[dict] | None = None,
+        language: str = DEFAULT_LANGUAGE,
     ) -> InlineKeyboardMarkup | None:
         if selected_buttons is None:
             selected_buttons = []
-        return create_broadcast_keyboard(selected_buttons, custom_buttons=custom_buttons)
+        return create_broadcast_keyboard(selected_buttons, language, custom_buttons=custom_buttons)
 
     async def _deliver_message(
         self,
