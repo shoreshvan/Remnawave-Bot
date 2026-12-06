@@ -8,7 +8,7 @@ from aiogram.fsm.state import State, StatesGroup
 from sqlalchemy import select
 
 from app.database.models import WalletBonusCampaign
-from app.services.wallet_bonus import GATEWAYS, WalletCampaignConflict, create_wallet_campaign
+from app.services.wallet_bonus import GATEWAYS, WalletCampaignConflict, create_wallet_campaign, delete_wallet_campaign
 from app.utils.decorators import admin_required
 from app.utils.timezone import get_local_timezone
 
@@ -52,7 +52,11 @@ async def menu(callback: types.CallbackQuery, db, state: FSMContext):
         .order_by(WalletBonusCampaign.starts_at).limit(10)
     )
     lines = [f'پاداش شارژ کیف پول · ساعت {get_local_timezone()}']
+    actions = []
     for campaign in campaigns:
+        title = campaign.name or 'پاداش کیف پول'
+        actions.append([button(f'ویرایش {title}', f'wallet_edit_{campaign.id}'),
+                        button(f'حذف {title}', f'wallet_remove_{campaign.id}')])
         names = '، '.join(GATEWAYS[g] for g in campaign.gateways)
         lines.append(
             f'{escape(campaign.name or "پاداش کیف پول")}\n'
@@ -62,6 +66,7 @@ async def menu(callback: types.CallbackQuery, db, state: FSMContext):
     if len(lines) == 1:
         lines.append('کمپین فعال یا زمان‌بندی‌شده‌ای وجود ندارد.')
     await callback.message.edit_text('\n\n'.join(lines), reply_markup=keyboard([
+        *actions,
         [button('تعریف کمپین', 'wallet_bonus_new')], [button('بازگشت', 'admin_campaigns')],
     ]))
     await callback.answer()
@@ -70,6 +75,8 @@ async def menu(callback: types.CallbackQuery, db, state: FSMContext):
 @admin_required
 async def start(callback: types.CallbackQuery, state: FSMContext):
     await state.clear()
+    if callback.data.startswith('wallet_edit_'):
+        await state.update_data(campaign_id=int(callback.data.rsplit('_', 1)[1]))
     await state.set_state(WalletBonusSetup.name)
     await callback.message.edit_text('نام کمپین را بنویسید. این نام در تاریخچهٔ پاداش کاربر دیده می‌شود.',
                                      reply_markup=cancel_keyboard())
@@ -78,6 +85,28 @@ async def start(callback: types.CallbackQuery, state: FSMContext):
 
 def cancel_keyboard():
     return keyboard([[button('انصراف', 'wallet_bonus_menu')]])
+
+
+@admin_required
+async def remove(callback: types.CallbackQuery, db, state: FSMContext):
+    campaign_id = int(callback.data.rsplit('_', 1)[1])
+    campaign = await db.get(WalletBonusCampaign, campaign_id)
+    if campaign is None or campaign.ends_at <= datetime.now(UTC):
+        await callback.answer('کمپین پایان یافته یا حذف شده است.', show_alert=True)
+        return
+    if callback.data.startswith('wallet_remove_'):
+        await callback.message.edit_text(
+            f'کمپین «{escape(campaign.name or "پاداش کیف پول")}» حذف شود؟ پاداش‌های قبلی محفوظ می‌مانند.',
+            reply_markup=keyboard([[button('تأیید حذف', f'wallet_delete_{campaign_id}'),
+                                     button('انصراف', 'wallet_bonus_menu')]]))
+        await callback.answer()
+        return
+    try:
+        await delete_wallet_campaign(db, campaign_id)
+    except WalletCampaignConflict as error:
+        await callback.answer(str(error), show_alert=True)
+        return
+    await menu(callback, db, state)
 
 
 @admin_required
@@ -199,7 +228,8 @@ async def review(callback: types.CallbackQuery, state: FSMContext):
         f'شروع: {local_time(starts)}\nپایان: {local_time(ends)} ({get_local_timezone()})\n'
         f'شارژ بیشتر از {data["minimum"]:,} تومان · {data["percent"]}٪ پاداش\nدرگاه‌ها: {names}',
         reply_markup=keyboard([[button('تأیید و ثبت', 'wallet_bonus_save')],
-                               [button('شروع دوباره', 'wallet_bonus_new'), button('انصراف', 'wallet_bonus_menu')]]),
+                               [button('شروع دوباره', f'wallet_edit_{data["campaign_id"]}' if data.get('campaign_id')
+                                       else 'wallet_bonus_new'), button('انصراف', 'wallet_bonus_menu')]]),
     )
     await callback.answer()
 
@@ -214,7 +244,7 @@ async def save(callback: types.CallbackQuery, db, state: FSMContext):
         await create_wallet_campaign(
             db, name=data['name'], starts_at=datetime.fromisoformat(data['starts']),
             ends_at=datetime.fromisoformat(data['ends']), minimum_toman=data['minimum'],
-            percent=data['percent'], gateways=data['selected'],
+            percent=data['percent'], gateways=data['selected'], campaign_id=data.get('campaign_id'),
         )
     except WalletCampaignConflict as error:
         await callback.answer(str(error), show_alert=True)
@@ -229,6 +259,8 @@ async def save(callback: types.CallbackQuery, db, state: FSMContext):
 def register_handlers(dp: Dispatcher):
     dp.callback_query.register(menu, F.data == 'wallet_bonus_menu')
     dp.callback_query.register(start, F.data == 'wallet_bonus_new')
+    dp.callback_query.register(start, F.data.regexp(r'^wallet_edit_\d+$'))
+    dp.callback_query.register(remove, F.data.regexp(r'^wallet_(remove|delete)_\d+$'))
     dp.message.register(name_step, WalletBonusSetup.name)
     dp.callback_query.register(start_now, WalletBonusSetup.starts, F.data == 'wallet_bonus_now')
     dp.message.register(start_step, WalletBonusSetup.starts)

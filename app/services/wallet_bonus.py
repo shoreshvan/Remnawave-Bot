@@ -18,22 +18,58 @@ class WalletCampaignConflict(ValueError):
     pass
 
 
-async def create_wallet_campaign(db, *, name, starts_at, ends_at, minimum_toman, percent, gateways):
+async def _lock_campaign_schedule(db):
     # Serialize competing admin submissions on the production database.
     if db.get_bind().dialect.name == 'postgresql':
         await db.execute(text('SELECT pg_advisory_xact_lock(145, 1)'))
     elif db.get_bind().dialect.name == 'sqlite':
         await db.execute(text('UPDATE wallet_bonus_campaigns SET percent = percent WHERE 0'))
-    starts = max(datetime.now(UTC), starts_at)
+
+
+async def _current_campaign(db, campaign_id, now):
+    campaign = await db.get(WalletBonusCampaign, campaign_id, populate_existing=True)
+    if campaign is None or campaign.ends_at <= now:
+        raise WalletCampaignConflict('کمپین پایان یافته یا حذف شده است.')
+    return campaign
+
+
+async def delete_wallet_campaign(db, campaign_id):
+    await _lock_campaign_schedule(db)
+    now = datetime.now(UTC)
+    campaign = await _current_campaign(db, campaign_id, now)
+    if campaign.starts_at < now:
+        campaign.ends_at = now
+    else:
+        await db.delete(campaign)
+    await db.commit()
+
+
+async def create_wallet_campaign(db, *, name, starts_at, ends_at, minimum_toman, percent, gateways, campaign_id=None):
+    await _lock_campaign_schedule(db)
+    now = datetime.now(UTC)
+    previous = await _current_campaign(db, campaign_id, now) if campaign_id is not None else None
+    starts = max(now, starts_at)
     ends = ends_at
-    overlap = await db.scalar(select(WalletBonusCampaign.id).where(
+    query = select(WalletBonusCampaign.id).where(
         WalletBonusCampaign.starts_at < ends, WalletBonusCampaign.ends_at > starts,
-    ).limit(1))
+    )
+    if previous is not None:
+        query = query.where(WalletBonusCampaign.id != previous.id)
+    overlap = await db.scalar(query.limit(1))
     if ends <= starts or overlap is not None:
         await db.rollback()
         raise WalletCampaignConflict('بازه پایان یافته یا با کمپین دیگری تداخل دارد.')
-    campaign = WalletBonusCampaign(name=name, starts_at=starts, ends_at=ends, minimum_kopeks=minimum_toman * 100,
-                                   percent=percent, gateways=gateways)
+    if previous is not None and previous.starts_at < now:
+        # Preserve the old terms for payments confirmed before this edit.
+        previous.ends_at = now
+        previous = None
+    campaign = previous if previous is not None else WalletBonusCampaign()
+    campaign.name = name
+    campaign.starts_at = starts
+    campaign.ends_at = ends
+    campaign.minimum_kopeks = minimum_toman * 100
+    campaign.percent = percent
+    campaign.gateways = gateways
     db.add(campaign)
     await db.commit()
     await db.refresh(campaign)

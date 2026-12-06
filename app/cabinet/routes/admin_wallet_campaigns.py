@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.cabinet.dependencies import get_cabinet_db, require_permission
 from app.database.models import WalletBonusCampaign
-from app.services.wallet_bonus import GATEWAYS, WalletCampaignConflict, create_wallet_campaign
+from app.services.wallet_bonus import GATEWAYS, WalletCampaignConflict, create_wallet_campaign, delete_wallet_campaign
 
 
 router = APIRouter(prefix='/admin/wallet-bonus-campaigns', tags=['Cabinet Admin Campaigns'])
@@ -56,5 +56,23 @@ async def create_campaign(request: CampaignInput, db: AsyncSession = Depends(get
     values['starts_at'] = request.starts_at or datetime.now(UTC)
     try:
         return present(await create_wallet_campaign(db, **values))
+    except WalletCampaignConflict as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@router.put('/{campaign_id}', dependencies=[Depends(require_permission('campaigns:edit'))])
+async def edit_campaign(campaign_id: int, request: CampaignInput, db: AsyncSession = Depends(get_cabinet_db)):
+    values = request.model_dump()
+    values['starts_at'] = request.starts_at or datetime.now(UTC)
+    try:
+        return present(await create_wallet_campaign(db, campaign_id=campaign_id, **values))
+    except WalletCampaignConflict as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@router.delete('/{campaign_id}', status_code=204, dependencies=[Depends(require_permission('campaigns:delete'))])
+async def delete_campaign(campaign_id: int, db: AsyncSession = Depends(get_cabinet_db)):
+    try:
+        await delete_wallet_campaign(db, campaign_id)
     except WalletCampaignConflict as error:
         raise HTTPException(409, str(error)) from error

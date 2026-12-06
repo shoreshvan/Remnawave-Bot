@@ -84,3 +84,29 @@ async def test_admin_can_schedule_selected_gateways_and_overlap_is_rejected():
         await admin.save.__wrapped__(callback, db, state)
         db.rollback.assert_awaited_once()
         assert session.query(WalletBonusCampaign).count() == 1
+
+
+@pytest.mark.asyncio
+async def test_edit_then_delete_preserves_past_payment_terms():
+    from unittest.mock import MagicMock
+
+    now = datetime.now(UTC)
+    engine = create_engine('sqlite://')
+    WalletBonusCampaign.__table__.create(engine)
+    with Session(engine) as session:
+        db = MagicMock(wraps=session)
+        for name in ('execute', 'scalar', 'commit', 'rollback', 'refresh', 'get', 'delete'):
+            setattr(db, name, AsyncMock(side_effect=getattr(session, name)))
+        terms = dict(name='اول', starts_at=now - timedelta(hours=1), ends_at=now + timedelta(days=1),
+                     minimum_toman=1000, percent=10, gateways=['atlaspay'])
+        first = await wallet_bonus.create_wallet_campaign(db, **terms)
+        original_start = first.starts_at
+        edited = await wallet_bonus.create_wallet_campaign(db, **(terms | {'percent': 20}), campaign_id=first.id)
+        assert (await wallet_bonus.active_wallet_campaign(db, original_start)).percent == 10
+        assert (await wallet_bonus.active_wallet_campaign(db, edited.starts_at)).percent == 20
+        await wallet_bonus.delete_wallet_campaign(db, edited.id)
+        assert await wallet_bonus.active_wallet_campaign(db, datetime.now(UTC)) is None
+        assert (await wallet_bonus.active_wallet_campaign(db, original_start)).percent == 10
+        future = await wallet_bonus.create_wallet_campaign(db, **(terms | {'starts_at': now + timedelta(hours=1)}))
+        await wallet_bonus.delete_wallet_campaign(db, future.id)
+        assert session.get(WalletBonusCampaign, future.id) is None
