@@ -517,6 +517,12 @@ class AtlaspayPaymentMixin:
         old_balance = user.balance_kopeks
         was_first_topup = not user.has_made_first_topup
 
+        from app.services.wallet_bonus import apply_wallet_bonus
+
+        bonus = await apply_wallet_bonus(
+            db, user=user, deposit=transaction, method=PaymentMethod.ATLASPAY,
+            paid_at=payment.paid_at or datetime.now(UTC), amount_kopeks=payment.amount_kopeks,
+        )
         user.balance_kopeks += payment.amount_kopeks
         user.updated_at = datetime.now(UTC)
         await db.commit()
@@ -583,7 +589,7 @@ class AtlaspayPaymentMixin:
                         amount=settings.format_price(payment.amount_kopeks, round_kopeks=False),
                         method=display_name,
                         transaction_id=transaction.id,
-                    ),
+                    ) + (f'\n🎁 پاداش شارژ: {settings.format_price(bonus)}' if bonus else ''),
                     parse_mode='HTML',
                     reply_markup=keyboard,
                 )

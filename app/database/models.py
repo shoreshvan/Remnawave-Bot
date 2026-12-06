@@ -137,6 +137,7 @@ class TransactionType(Enum):
     FAILED_REFUND = 'failed_refund'
     REFERRAL_REWARD = 'referral_reward'
     POLL_REWARD = 'poll_reward'
+    TOPUP_BONUS = 'topup_bonus'
     GIFT_PAYMENT = 'gift_payment'
 
 
@@ -3627,6 +3628,20 @@ class TrafficPurchase(Base):
     def is_expired(self) -> bool:
         """Проверяет, истекла ли докупка."""
         return datetime.now(UTC) >= _aware(self.expires_at)
+
+
+class WalletBonusCampaign(Base):
+    __tablename__ = 'wallet_bonus_campaigns'
+    __table_args__ = (
+        CheckConstraint('percent BETWEEN 1 AND 100 AND minimum_kopeks >= 0 AND ends_at > starts_at'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    starts_at = Column(AwareDateTime(), nullable=False)
+    ends_at = Column(AwareDateTime(), nullable=False, index=True)
+    minimum_kopeks = Column(BigInteger, nullable=False)
+    percent = Column(Integer, nullable=False)
+    gateways = Column(JSON, nullable=False)
 
 
 class Transaction(Base):

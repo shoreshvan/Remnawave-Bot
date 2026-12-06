@@ -2231,6 +2231,9 @@ async def process_edit_campaign_tariff_days(
 
 
 def register_handlers(dp: Dispatcher):
+    from app.handlers.admin import wallet_bonus
+
+    wallet_bonus.register_handlers(dp)
     dp.callback_query.register(show_campaigns_menu, F.data == 'admin_campaigns')
     dp.callback_query.register(show_campaigns_overall_stats, F.data == 'admin_campaigns_stats')
     dp.callback_query.register(show_campaigns_list, F.data == 'admin_campaigns_list')

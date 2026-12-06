@@ -1,4 +1,5 @@
 import html
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
 import structlog
@@ -22,6 +23,7 @@ from app.localization.loader import DEFAULT_LANGUAGE
 from app.localization.texts import get_texts
 from app.utils.transaction_description import localize_transaction_description
 from app.states import BalanceStates
+from app.services.wallet_bonus import GATEWAYS, active_wallet_campaign
 from app.utils.decorators import error_handler
 from app.utils.timezone import format_local_datetime
 from app.utils.topup_retry import MAX_MANUAL_TOPUP_RUBLES, MIN_MANUAL_TOPUP_RUBLES, format_topup_amount_retry
@@ -37,6 +39,7 @@ CREDIT_TRANSACTION_TYPES: frozenset[str] = frozenset(
         TransactionType.REFERRAL_REWARD.value,
         TransactionType.REFUND.value,
         TransactionType.POLL_REWARD.value,
+        TransactionType.TOPUP_BONUS.value,
     }
 )
 
@@ -307,6 +310,14 @@ async def show_balance_menu(callback: types.CallbackQuery, db_user: User, db: As
     texts = get_texts(db_user.language)
 
     balance_text = texts.BALANCE_INFO.format(balance=texts.format_price(db_user.balance_kopeks))
+    campaign = await active_wallet_campaign(db, datetime.now(UTC))
+    if campaign:
+        methods = '، '.join(GATEWAYS[g] for g in campaign.gateways)
+        deadline = format_local_datetime(campaign.ends_at, '%Y-%m-%d %H:%M %Z')
+        balance_text += (
+            f'\n\n🎁 {campaign.percent}٪ پاداش برای هر شارژ موفق بیشتر از '
+            f'{texts.format_price(campaign.minimum_kopeks)} تا {deadline}\nدرگاه‌ها: {methods}'
+        )
 
     reply_markup = get_balance_keyboard(db_user.language)
 

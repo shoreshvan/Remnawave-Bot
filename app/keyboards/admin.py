@@ -469,6 +469,7 @@ def get_admin_campaigns_keyboard(language: str = 'ru') -> InlineKeyboardMarkup:
                     callback_data='admin_campaigns_stats',
                 )
             ],
+            [InlineKeyboardButton(text='پاداش شارژ کیف پول', callback_data='wallet_bonus_menu')],
             [InlineKeyboardButton(text=texts.BACK, callback_data='admin_submenu_promo')],
         ]
     )
