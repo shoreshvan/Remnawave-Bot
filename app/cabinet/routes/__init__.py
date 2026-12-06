@@ -14,6 +14,7 @@ from .admin_broadcasts import router as admin_broadcasts_router
 from .admin_bulk_actions import router as admin_bulk_actions_router
 from .admin_button_styles import router as admin_button_styles_router
 from .admin_campaigns import router as admin_campaigns_router
+from .admin_wallet_campaigns import router as admin_wallet_campaigns_router
 from .admin_channels import router as admin_channels_router
 from .admin_coupons import router as admin_coupons_router
 from .admin_dpichecker import download_router as dpichecker_download_router, router as admin_dpichecker_router
@@ -156,6 +157,7 @@ router.include_router(admin_promocodes_router)
 router.include_router(admin_promo_groups_router)
 router.include_router(admin_coupons_router)
 router.include_router(admin_campaigns_router)
+router.include_router(admin_wallet_campaigns_router)
 router.include_router(admin_partners_router)
 router.include_router(admin_withdrawals_router)
 router.include_router(admin_users_router)

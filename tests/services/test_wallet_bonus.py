@@ -24,7 +24,7 @@ async def test_wallet_bonus_boundaries(monkeypatch, gateway, amount, seconds, ex
     engine = create_engine('sqlite://')
     WalletBonusCampaign.__table__.create(engine)
     with Session(engine) as session:
-        session.add(WalletBonusCampaign(starts_at=start, ends_at=start + timedelta(minutes=1),
+        session.add(WalletBonusCampaign(name='هدیه زمستان', starts_at=start, ends_at=start + timedelta(minutes=1),
                                         minimum_kopeks=10_000_000, percent=20, gateways=list(wallet_bonus.GATEWAYS)))
         session.commit()
         db = SimpleNamespace(scalar=AsyncMock(side_effect=session.scalar))
@@ -39,6 +39,7 @@ async def test_wallet_bonus_boundaries(monkeypatch, gateway, amount, seconds, ex
         assert user.balance_kopeks == 100 + expected
         if expected:
             row = ledger.await_args.kwargs
+            assert 'هدیه زمستان' in row['description']
             assert (row['type'], row['amount_kopeks'], row['external_id'], row['commit']) == (
                 TransactionType.TOPUP_BONUS, expected, 'wallet-bonus:42', False,
             )
@@ -57,20 +58,26 @@ async def test_admin_can_schedule_selected_gateways_and_overlap_is_rejected():
     state = AsyncMock()
     state.update_data.side_effect = lambda **values: data.update(values)
     state.get_data.side_effect = lambda: data.copy()
-    message = SimpleNamespace(
-        text=f'{admin.local_time(start)}\n{admin.local_time(ends)}\n۱۰۰٬۰۰۰\n۲۰', answer=AsyncMock(),
-    )
-    await admin.terms.__wrapped__(message, state)
+    message = SimpleNamespace(answer=AsyncMock())
+    for step, value in (
+        (admin.name_step, 'هدیه <ویژه>'), (admin.start_step, admin.local_time(start)),
+        (admin.end_step, admin.local_time(ends)), (admin.minimum_step, '۱۰۰٬۰۰۰'), (admin.percent_step, '۲۰'),
+    ):
+        message.text = value
+        await step.__wrapped__(message, state)
     callback = SimpleNamespace(message=AsyncMock(), answer=AsyncMock(), data='wallet_bonus_pick_tonpays')
     await admin.pick.__wrapped__(callback, state)
+    await admin.review.__wrapped__(callback, state)
+    assert 'هدیه &lt;ویژه&gt;' in callback.message.edit_text.await_args.args[0]
     engine = create_engine('sqlite://')
     WalletBonusCampaign.__table__.create(engine)
     with Session(engine) as session:
         db = MagicMock(wraps=session)
-        for name in ('execute', 'scalar', 'commit', 'rollback'):
+        for name in ('execute', 'scalar', 'commit', 'rollback', 'refresh'):
             setattr(db, name, AsyncMock(side_effect=getattr(session, name)))
         await admin.save.__wrapped__(callback, db, state)
         campaign = session.query(WalletBonusCampaign).one()
+        assert campaign.name == 'هدیه <ویژه>'
         assert campaign.minimum_kopeks == 10_000_000
         assert campaign.percent == 20
         assert set(campaign.gateways) == {'atlaspay', 'nowpayments', 'hooshpay'}

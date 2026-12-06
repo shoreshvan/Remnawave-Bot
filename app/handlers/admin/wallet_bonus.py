@@ -1,19 +1,25 @@
 from datetime import UTC, datetime
+from html import escape
 from unicodedata import decimal
 
 from aiogram import Dispatcher, F, types
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from sqlalchemy import select, text
+from sqlalchemy import select
 
 from app.database.models import WalletBonusCampaign
-from app.services.wallet_bonus import GATEWAYS
+from app.services.wallet_bonus import GATEWAYS, WalletCampaignConflict, create_wallet_campaign
 from app.utils.decorators import admin_required
 from app.utils.timezone import get_local_timezone
 
 
 class WalletBonusSetup(StatesGroup):
-    terms = State()
+    name = State()
+    starts = State()
+    ends = State()
+    minimum = State()
+    percent = State()
+    review = State()
     gateways = State()
 
 
@@ -49,6 +55,7 @@ async def menu(callback: types.CallbackQuery, db, state: FSMContext):
     for campaign in campaigns:
         names = '، '.join(GATEWAYS[g] for g in campaign.gateways)
         lines.append(
+            f'{escape(campaign.name or "پاداش کیف پول")}\n'
             f'{local_time(campaign.starts_at)} تا {local_time(campaign.ends_at)}\n'
             f'{campaign.percent}٪ برای شارژ بیشتر از {campaign.minimum_kopeks // 100:,} تومان · {names}'
         )
@@ -62,48 +69,101 @@ async def menu(callback: types.CallbackQuery, db, state: FSMContext):
 
 @admin_required
 async def start(callback: types.CallbackQuery, state: FSMContext):
-    await state.set_state(WalletBonusSetup.terms)
-    await callback.message.edit_text(
-        f'زمان‌ها به وقت {get_local_timezone()} و تاریخ‌ها میلادی هستند. چهار خط بفرستید:\n'
-        '۱. شروع (همین حالا یا تاریخ و ساعت)\n۲. پایان (تاریخ و ساعت)\n'
-        '۳. مبلغی که هر شارژ باید از آن بیشتر باشد، به تومان\n۴. درصد پاداش (۱ تا ۱۰۰)\n\n'
-        'نمونه:\n<code>همین حالا\n2027-01-15 22:00\n100000\n20</code>',
-        reply_markup=keyboard([[button('انصراف', 'wallet_bonus_menu')]]),
-    )
+    await state.clear()
+    await state.set_state(WalletBonusSetup.name)
+    await callback.message.edit_text('نام کمپین را بنویسید. این نام در تاریخچهٔ پاداش کاربر دیده می‌شود.',
+                                     reply_markup=cancel_keyboard())
     await callback.answer()
+
+
+def cancel_keyboard():
+    return keyboard([[button('انصراف', 'wallet_bonus_menu')]])
+
+
+@admin_required
+async def name_step(message: types.Message, state: FSMContext):
+    name = (message.text or '').strip()
+    if not name or len(name) > 64 or len(name.splitlines()) != 1 or '\t' in name:
+        await message.answer('یک نام تک‌خطی تا ۶۴ کاراکتر وارد کنید.')
+        return
+    await state.update_data(name=name)
+    await state.set_state(WalletBonusSetup.starts)
+    await message.answer(f'کمپین چه زمانی شروع شود؟ تاریخ و ساعت میلادی به وقت {get_local_timezone()} '
+                         'وارد کنید (نمونه: 2027-01-15 18:00).', reply_markup=keyboard([
+                             [button('همین حالا', 'wallet_bonus_now')], [button('انصراف', 'wallet_bonus_menu')],
+                         ]))
+
+
+async def ask_end(message, state, starts):
+    await state.update_data(starts=starts.isoformat())
+    await state.set_state(WalletBonusSetup.ends)
+    await message.answer(f'تاریخ و ساعت پایان را به وقت {get_local_timezone()} وارد کنید. نمونه: 2027-01-15 22:00',
+                         reply_markup=cancel_keyboard())
+
+
+@admin_required
+async def start_now(callback: types.CallbackQuery, state: FSMContext):
+    await ask_end(callback.message, state, datetime.now(UTC))
+    await callback.answer()
+
+
+def numeric_input(message):
+    return ''.join(str(decimal(c)) if c.isdecimal() else c for c in (message.text or '').strip())
+
+
+@admin_required
+async def start_step(message: types.Message, state: FSMContext):
+    try:
+        starts = parse_time(numeric_input(message))
+    except ValueError:
+        await message.answer('تاریخ و ساعت شروع را مانند 2027-01-15 18:00 وارد کنید.')
+        return
+    await ask_end(message, state, starts)
+
+
+@admin_required
+async def end_step(message: types.Message, state: FSMContext):
+    data = await state.get_data()
+    try:
+        ends = parse_time(numeric_input(message))
+        if ends <= max(datetime.now(UTC), datetime.fromisoformat(data['starts'])):
+            raise ValueError
+    except ValueError:
+        await message.answer('پایان باید در آینده و بعد از شروع باشد. نمونه: 2027-01-15 22:00')
+        return
+    await state.update_data(ends=ends.isoformat())
+    await state.set_state(WalletBonusSetup.minimum)
+    await message.answer('هر شارژ باید بیشتر از چند تومان باشد؟ نمونه: ۱۰۰٬۰۰۰', reply_markup=cancel_keyboard())
+
+
+@admin_required
+async def minimum_step(message: types.Message, state: FSMContext):
+    value = numeric_input(message).replace('٬', '').replace(',', '')
+    if not value.isdecimal() or len(value) > 17 or int(value) > (2**63 - 1) // 100:
+        await message.answer('مبلغ را به تومان و به صورت عدد صحیح وارد کنید.')
+        return
+    await state.update_data(minimum=int(value))
+    await state.set_state(WalletBonusSetup.percent)
+    await message.answer('چند درصد پاداش داده شود؟ عددی بین ۱ تا ۱۰۰ وارد کنید.', reply_markup=cancel_keyboard())
+
+
+@admin_required
+async def percent_step(message: types.Message, state: FSMContext):
+    value = numeric_input(message)
+    if not value.isdecimal() or len(value) > 3 or not 1 <= int(value) <= 100:
+        await message.answer('درصد پاداش باید عدد صحیحی بین ۱ تا ۱۰۰ باشد.')
+        return
+    await state.update_data(percent=int(value), selected=list(GATEWAYS))
+    await state.set_state(WalletBonusSetup.gateways)
+    await message.answer('درگاه‌های مشمول را انتخاب کنید.', reply_markup=gateway_keyboard(GATEWAYS))
 
 
 def gateway_keyboard(selected):
     rows = [[button(('✅ ' if g in selected else '▫️ ') + name, f'wallet_bonus_pick_{g}')]
             for g, name in GATEWAYS.items()]
     rows += [[button('انتخاب هر چهار درگاه', 'wallet_bonus_all')],
-             [button('ثبت کمپین', 'wallet_bonus_save'), button('انصراف', 'wallet_bonus_menu')]]
+             [button('مرور کمپین', 'wallet_bonus_review'), button('انصراف', 'wallet_bonus_menu')]]
     return keyboard(rows)
-
-
-@admin_required
-async def terms(message: types.Message, state: FSMContext):
-    value = ''.join(str(decimal(c)) if c.isdecimal() else c for c in (message.text or ''))
-    now = datetime.now(UTC)
-    try:
-        start_text, end_text, minimum_text, percent_text = [line.strip() for line in value.strip().splitlines()]
-        starts = now if start_text == 'همین حالا' else parse_time(start_text)
-        ends = parse_time(end_text)
-        minimum = int(minimum_text.replace(',', '').replace('٬', ''))
-        percent = int(percent_text)
-        if ends <= max(starts, now) or not 0 <= minimum <= (2**63 - 1) // 100 or not 1 <= percent <= 100:
-            raise ValueError
-    except ValueError:
-        await message.answer('ورودی معتبر نیست. چهار خط را طبق نمونه وارد کنید و پایان را در آینده بگذارید.')
-        return
-    await state.update_data(starts=starts.isoformat(), ends=ends.isoformat(), minimum=minimum, percent=percent,
-                            selected=list(GATEWAYS))
-    await state.set_state(WalletBonusSetup.gateways)
-    await message.answer(
-        f'{local_time(max(starts, now))} تا {local_time(ends)} · {percent}٪ پاداش برای شارژ بیشتر از '
-        f'{minimum:,} تومان\nدرگاه‌های مشمول را انتخاب کنید.',
-        reply_markup=gateway_keyboard(GATEWAYS),
-    )
 
 
 @admin_required
@@ -125,28 +185,40 @@ async def pick(callback: types.CallbackQuery, state: FSMContext):
 
 
 @admin_required
+async def review(callback: types.CallbackQuery, state: FSMContext):
+    data = await state.get_data()
+    if not data['selected']:
+        await callback.answer('حداقل یک درگاه انتخاب کنید.', show_alert=True)
+        return
+    starts = max(datetime.now(UTC), datetime.fromisoformat(data['starts']))
+    ends = datetime.fromisoformat(data['ends'])
+    names = '، '.join(GATEWAYS[g] for g in data['selected'])
+    await state.set_state(WalletBonusSetup.review)
+    await callback.message.edit_text(
+        f'نام کمپین: {escape(data["name"])}\n'
+        f'شروع: {local_time(starts)}\nپایان: {local_time(ends)} ({get_local_timezone()})\n'
+        f'شارژ بیشتر از {data["minimum"]:,} تومان · {data["percent"]}٪ پاداش\nدرگاه‌ها: {names}',
+        reply_markup=keyboard([[button('تأیید و ثبت', 'wallet_bonus_save')],
+                               [button('شروع دوباره', 'wallet_bonus_new'), button('انصراف', 'wallet_bonus_menu')]]),
+    )
+    await callback.answer()
+
+
+@admin_required
 async def save(callback: types.CallbackQuery, db, state: FSMContext):
     data = await state.get_data()
     if not data['selected']:
         await callback.answer('حداقل یک درگاه انتخاب کنید.', show_alert=True)
         return
-    # Serialize competing admin submissions on the production database.
-    if db.get_bind().dialect.name == 'postgresql':
-        await db.execute(text('SELECT pg_advisory_xact_lock(145, 1)'))
-    elif db.get_bind().dialect.name == 'sqlite':
-        await db.execute(text('UPDATE wallet_bonus_campaigns SET percent = percent WHERE 0'))
-    starts = max(datetime.now(UTC), datetime.fromisoformat(data['starts']))
-    ends = datetime.fromisoformat(data['ends'])
-    overlap = await db.scalar(select(WalletBonusCampaign.id).where(
-        WalletBonusCampaign.starts_at < ends, WalletBonusCampaign.ends_at > starts,
-    ).limit(1))
-    if ends <= starts or overlap is not None:
-        await db.rollback()
-        await callback.answer('بازه پایان یافته یا با کمپین دیگری تداخل دارد.', show_alert=True)
+    try:
+        await create_wallet_campaign(
+            db, name=data['name'], starts_at=datetime.fromisoformat(data['starts']),
+            ends_at=datetime.fromisoformat(data['ends']), minimum_toman=data['minimum'],
+            percent=data['percent'], gateways=data['selected'],
+        )
+    except WalletCampaignConflict as error:
+        await callback.answer(str(error), show_alert=True)
         return
-    db.add(WalletBonusCampaign(starts_at=starts, ends_at=ends, minimum_kopeks=data['minimum'] * 100,
-                               percent=data['percent'], gateways=data['selected']))
-    await db.commit()
     await state.clear()
     await callback.message.edit_text('کمپین پاداش شارژ ثبت شد.', reply_markup=keyboard([
         [button('مشاهدهٔ کمپین‌ها', 'wallet_bonus_menu')],
@@ -157,7 +229,13 @@ async def save(callback: types.CallbackQuery, db, state: FSMContext):
 def register_handlers(dp: Dispatcher):
     dp.callback_query.register(menu, F.data == 'wallet_bonus_menu')
     dp.callback_query.register(start, F.data == 'wallet_bonus_new')
-    dp.message.register(terms, WalletBonusSetup.terms)
+    dp.message.register(name_step, WalletBonusSetup.name)
+    dp.callback_query.register(start_now, WalletBonusSetup.starts, F.data == 'wallet_bonus_now')
+    dp.message.register(start_step, WalletBonusSetup.starts)
+    dp.message.register(end_step, WalletBonusSetup.ends)
+    dp.message.register(minimum_step, WalletBonusSetup.minimum)
+    dp.message.register(percent_step, WalletBonusSetup.percent)
     dp.callback_query.register(pick, WalletBonusSetup.gateways,
                                F.data.startswith('wallet_bonus_pick_') | (F.data == 'wallet_bonus_all'))
-    dp.callback_query.register(save, WalletBonusSetup.gateways, F.data == 'wallet_bonus_save')
+    dp.callback_query.register(review, WalletBonusSetup.gateways, F.data == 'wallet_bonus_review')
+    dp.callback_query.register(save, WalletBonusSetup.review, F.data == 'wallet_bonus_save')

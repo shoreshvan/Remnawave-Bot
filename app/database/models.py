@@ -3632,6 +3632,7 @@ class TrafficPurchase(Base):
 
 class WalletBonusCampaign(Base):
     __tablename__ = 'wallet_bonus_campaigns'
+    name = Column(String(64), nullable=True)
     __table_args__ = (
         CheckConstraint('percent BETWEEN 1 AND 100 AND minimum_kopeks >= 0 AND ends_at > starts_at'),
     )
