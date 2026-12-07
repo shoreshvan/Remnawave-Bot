@@ -12,12 +12,13 @@ from app.services import wallet_bonus
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(('gateway', 'amount', 'seconds', 'expected'), [
-    ('atlaspay', 15_000_000, 0, 3_000_000),
-    ('hooshpay', 15_000_499, 59, 3_000_000),
-    ('nowpayments', 10_000_000, 30, 0),
-    ('tonpays', 15_000_000, 60, 0),
-    ('tonpays', 15_000_000, -1, 0),
-    ('cryptobot', 15_000_000, 30, 0),
+    ('atlaspay', 20_000_100, 0, 4_000_000),
+    ('hooshpay', 20_000_499, 59, 4_000_000),
+    ('nowpayments', 20_000_000, 30, 4_000_000),
+    ('nowpayments', 19_999_900, 30, 0),
+    ('tonpays', 20_000_000, 60, 0),
+    ('tonpays', 20_000_000, -1, 0),
+    ('cryptobot', 20_000_000, 30, 0),
 ])
 async def test_wallet_bonus_boundaries(monkeypatch, gateway, amount, seconds, expected):
     start = datetime(2026, 12, 6, tzinfo=UTC)
@@ -25,7 +26,7 @@ async def test_wallet_bonus_boundaries(monkeypatch, gateway, amount, seconds, ex
     WalletBonusCampaign.__table__.create(engine)
     with Session(engine) as session:
         session.add(WalletBonusCampaign(name='هدیه زمستان', starts_at=start, ends_at=start + timedelta(minutes=1),
-                                        minimum_kopeks=10_000_000, percent=20, gateways=list(wallet_bonus.GATEWAYS)))
+                                        minimum_kopeks=20_000_000, percent=20, gateways=list(wallet_bonus.GATEWAYS)))
         session.commit()
         db = SimpleNamespace(scalar=AsyncMock(side_effect=session.scalar))
         ledger = AsyncMock()

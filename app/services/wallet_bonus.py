@@ -90,7 +90,7 @@ async def active_wallet_campaign(db, moment):
 async def apply_wallet_bonus(db, *, user, deposit, method, paid_at, amount_kopeks):
     """Caller holds payment and wallet locks and commits both credits together."""
     campaign = await active_wallet_campaign(db, paid_at)
-    if not campaign or method.value not in campaign.gateways or amount_kopeks <= campaign.minimum_kopeks:
+    if not campaign or method.value not in campaign.gateways or amount_kopeks < campaign.minimum_kopeks:
         return 0
     # Wallet uses hundredths of a toman. Award only whole tomans.
     bonus = (amount_kopeks * campaign.percent // 10_000) * 100

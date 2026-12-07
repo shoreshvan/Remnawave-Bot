@@ -61,7 +61,7 @@ async def menu(callback: types.CallbackQuery, db, state: FSMContext):
         lines.append(
             f'{escape(campaign.name or "پاداش کیف پول")}\n'
             f'{local_time(campaign.starts_at)} تا {local_time(campaign.ends_at)}\n'
-            f'{campaign.percent}٪ برای شارژ بیشتر از {campaign.minimum_kopeks // 100:,} تومان · {names}'
+            f'{campaign.percent}٪ پاداش · حداقل مبلغ شارژ {campaign.minimum_kopeks // 100:,} تومان · {names}'
         )
     if len(lines) == 1:
         lines.append('کمپین فعال یا زمان‌بندی‌شده‌ای وجود ندارد.')
@@ -162,7 +162,7 @@ async def end_step(message: types.Message, state: FSMContext):
         return
     await state.update_data(ends=ends.isoformat())
     await state.set_state(WalletBonusSetup.minimum)
-    await message.answer('هر شارژ باید بیشتر از چند تومان باشد؟ نمونه: ۱۰۰٬۰۰۰', reply_markup=cancel_keyboard())
+    await message.answer('حداقل مبلغ هر شارژ چند تومان باشد؟ خود این مبلغ هم مشمول پاداش است.', reply_markup=cancel_keyboard())
 
 
 @admin_required
@@ -226,7 +226,7 @@ async def review(callback: types.CallbackQuery, state: FSMContext):
     await callback.message.edit_text(
         f'نام کمپین: {escape(data["name"])}\n'
         f'شروع: {local_time(starts)}\nپایان: {local_time(ends)} ({get_local_timezone()})\n'
-        f'شارژ بیشتر از {data["minimum"]:,} تومان · {data["percent"]}٪ پاداش\nدرگاه‌ها: {names}',
+        f'حداقل مبلغ شارژ {data["minimum"]:,} تومان · {data["percent"]}٪ پاداش\nدرگاه‌ها: {names}',
         reply_markup=keyboard([[button('تأیید و ثبت', 'wallet_bonus_save')],
                                [button('شروع دوباره', f'wallet_edit_{data["campaign_id"]}' if data.get('campaign_id')
                                        else 'wallet_bonus_new'), button('انصراف', 'wallet_bonus_menu')]]),
