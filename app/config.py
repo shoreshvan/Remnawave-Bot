@@ -1258,6 +1258,7 @@ class Settings(BaseSettings):
 
     # NOWPayments (api.nowpayments.io/v1) — приём крипты с авто-конвертацией.
     # price_currency не знает IRR: суммы в تومان переводим в USD по ручному курсу.
+    FOOTBALL_PREDICTIONS_ENABLED: bool = False
     NOWPAYMENTS_ENABLED: bool = False
     NOWPAYMENTS_API_KEY: str | None = None  # x-api-key из кабинета NOWPayments
     NOWPAYMENTS_IPN_SECRET: str | None = None  # IPN Secret (HMAC-SHA512, x-nowpayments-sig)

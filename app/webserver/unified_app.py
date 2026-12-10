@@ -175,6 +175,35 @@ def create_unified_app(
     app.state.dispatcher = dispatcher
     app.state.payment_service = payment_service
 
+    if settings.FOOTBALL_PREDICTIONS_ENABLED:
+        async def _football_reward_loop() -> None:
+            from app.database.database import AsyncSessionLocal
+            from app.services.football_predictions import process_football_notifications, process_pending_rewards
+
+            while True:
+                try:
+                    await process_pending_rewards(AsyncSessionLocal)
+                    await process_football_notifications(AsyncSessionLocal, bot)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logger.exception('Football prize processing pass failed')
+                await asyncio.sleep(60)
+
+        async def _start_football_rewards() -> None:
+            app.state.football_reward_task = asyncio.create_task(_football_reward_loop())
+
+        async def _stop_football_rewards() -> None:
+            task = app.state.football_reward_task
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+        startup_handlers.append(_start_football_rewards)
+        shutdown_handlers.append(_stop_football_rewards)
+
     # Republish global ticket events onto the mobile support socket so live
     # updates reach the admin apps for ALL origins (Telegram, Web API, cabinet,
     # mini-app), not just support-socket self-echo.

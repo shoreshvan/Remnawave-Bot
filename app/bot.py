@@ -31,6 +31,7 @@ from app.handlers.admin import (
     coupons as admin_coupons,
     daily_contests as admin_daily_contests,
     faq as admin_faq,
+    football as admin_football,
     main as admin_main,
     maintenance as admin_maintenance,
     messages as admin_messages,
@@ -215,6 +216,7 @@ async def setup_bot() -> tuple[Bot, Dispatcher]:
     admin_coupons.register_handlers(dp)
     admin_contests.register_handlers(dp)
     admin_daily_contests.register_handlers(dp)
+    admin_football.register_handlers(dp)
     admin_promo_offers.register_handlers(dp)
     admin_maintenance.register_handlers(dp)
     admin_user_messages.register_handlers(dp)

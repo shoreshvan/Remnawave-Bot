@@ -58,6 +58,7 @@ from .auth import router as auth_router
 from .balance import router as balance_router
 from .branding import router as branding_router
 from .contests import router as contests_router
+from .football import router as football_router
 from .coupon import router as coupon_router
 from .gift import router as gift_router
 from .info import router as info_router
@@ -121,6 +122,7 @@ router.include_router(promocode_router)
 router.include_router(activity_router)
 router.include_router(coupon_router)
 router.include_router(contests_router)
+router.include_router(football_router)
 router.include_router(polls_router)
 router.include_router(promo_router)
 router.include_router(notifications_router)

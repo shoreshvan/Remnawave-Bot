@@ -476,6 +476,8 @@ def get_admin_campaigns_keyboard(language: str = 'ru') -> InlineKeyboardMarkup:
 
 
 def get_admin_contests_root_keyboard(language: str = 'ru') -> InlineKeyboardMarkup:
+    from app.config import settings
+
     texts = get_texts(language)
 
     return InlineKeyboardMarkup(
@@ -492,6 +494,8 @@ def get_admin_contests_root_keyboard(language: str = 'ru') -> InlineKeyboardMark
                     callback_data='admin_contests_daily',
                 )
             ],
+            *([[InlineKeyboardButton(text='⚽ پیش‌بینی فوتبال', callback_data='admin_football')]]
+              if settings.FOOTBALL_PREDICTIONS_ENABLED else []),
             [
                 InlineKeyboardButton(text=texts.BACK, callback_data='admin_submenu_promo'),
             ],

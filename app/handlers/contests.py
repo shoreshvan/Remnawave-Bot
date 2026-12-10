@@ -1,6 +1,7 @@
 """Contest handlers for daily games."""
 
 from datetime import UTC, datetime
+import html
 
 import structlog
 from aiogram import Dispatcher, F, types
@@ -98,10 +99,11 @@ async def _build_contests_menu_view(db: AsyncSession, db_user) -> tuple[str, typ
     non_daily = [s for s in active_subs if not getattr(s, 'is_daily_tariff', False)]
     eligible = non_daily or active_subs
     subscription = max(eligible, key=lambda s: s.days_left) if eligible else None
-    if not _user_allowed(subscription):
+    eligible_for_daily = _user_allowed(subscription)
+    if not eligible_for_daily and not settings.FOOTBALL_PREDICTIONS_ENABLED:
         return None
 
-    active_rounds = await get_active_rounds(db)
+    active_rounds = await get_active_rounds(db) if eligible_for_daily else []
 
     # Group by template, take one round per template
     unique_templates = {}
@@ -134,6 +136,8 @@ async def _build_contests_menu_view(db: AsyncSession, db_user) -> tuple[str, typ
             ]
         )
 
+    if settings.FOOTBALL_PREDICTIONS_ENABLED:
+        buttons.append([types.InlineKeyboardButton(text='⚽ پیش‌بینی فوتبال', callback_data='football_list')])
     buttons.append([types.InlineKeyboardButton(text=texts.BACK, callback_data='back_to_menu')])
 
     return (
@@ -391,10 +395,106 @@ async def handle_text_answer(message: types.Message, state: FSMContext, db_user,
     await state.clear()
 
 
+@auth_required
+@error_handler
+async def football_list(callback: types.CallbackQuery, db_user, db: AsyncSession):
+    from sqlalchemy import select
+
+    from app.database.models import FootballMatch, FootballPrediction
+    from app.services.football_predictions import can_predict
+
+    if not settings.FOOTBALL_PREDICTIONS_ENABLED:
+        await callback.answer('بازی غیرفعال است.', show_alert=True)
+        return
+    rows = (await db.execute(
+        select(FootballMatch, FootballPrediction)
+        .outerjoin(FootballPrediction, (FootballPrediction.match_id == FootballMatch.id) &
+                   (FootballPrediction.user_id == db_user.id))
+        .order_by(FootballMatch.starts_at.desc()).limit(10)
+    )).all()
+    lines = ['⚽ <b>پیش‌بینی فوتبال</b>']
+    keyboard = []
+    labels = {'home': 'برد میزبان', 'draw': 'مساوی', 'away': 'برد مهمان'}
+    now = datetime.now(UTC)
+    for match, prediction in rows:
+        title = f'{html.escape(match.home_team)} - {html.escape(match.away_team)}'
+        choice = (prediction.exact_score or labels.get(prediction.choice, 'ثبت نشده')) if prediction else 'ثبت نشده'
+        start = match.starts_at.astimezone(UTC)
+        lines.append(f'\n<b>{title}</b> (شمارهٔ {match.id})\nشروع: {start:%Y-%m-%d %H:%M} UTC\nپیش‌بینی شما: {choice}')
+        prize = {'days':'روز اضافه', 'traffic':'گیگابایت', 'subscription':'روز اشتراک هدیه'}[match.prize_type]
+        lines.append(f'جایزه: {match.prize_value} {prize} برای {match.max_winners} نفر')
+        if match.status == 'void':
+            lines.append('مسابقه لغو شده است.')
+        elif match.status == 'drawn':
+            lines.append(f'نتیجه: {match.home_goals} - {match.away_goals}')
+            if prediction:
+                if prediction.is_winner:
+                    lines.append('🎉 برنده شدید؛ جایزه تحویل شد.' if prediction.reward_status == 'delivered'
+                                 else '🎉 برنده شدید؛ جایزه در انتظار تحویل است.')
+                else:
+                    lines.append('این بار برنده نشدید.')
+        if match.status == 'open' and can_predict(match.starts_at, now):
+            if match.prediction_mode == 'exact':
+                lines.append(f'برای ثبت یا ویرایش، اول گل میزبان و بعد گل مهمان را بفرستید: <code>/score {match.id} 2-1</code>')
+                continue
+            keyboard.append([
+                types.InlineKeyboardButton(text=f'{match.id}: میزبان', callback_data=f'football_pick:{match.id}:home'),
+                types.InlineKeyboardButton(text=f'{match.id}: مساوی', callback_data=f'football_pick:{match.id}:draw'),
+                types.InlineKeyboardButton(text=f'{match.id}: مهمان', callback_data=f'football_pick:{match.id}:away'),
+            ])
+    if not rows:
+        lines.append('\nمسابقه‌ای ثبت نشده است.')
+    keyboard.append([types.InlineKeyboardButton(text='بازگشت', callback_data='contests_menu')])
+    await callback.message.edit_text('\n'.join(lines), reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard))
+    await callback.answer()
+
+
+@auth_required
+@error_handler
+async def football_pick(callback: types.CallbackQuery, db_user, db: AsyncSession):
+    from app.services.football_predictions import save_prediction
+
+    if not settings.FOOTBALL_PREDICTIONS_ENABLED:
+        await callback.answer('بازی غیرفعال است.', show_alert=True)
+        return
+    try:
+        _, match_id, choice = (callback.data or '').split(':')
+        await save_prediction(db, int(match_id), db_user.id, choice)
+        await db.commit()
+    except ValueError:
+        await db.rollback()
+        await callback.answer('ثبت پیش‌بینی ممکن نیست؛ مسابقه بسته شده یا معتبر نیست.', show_alert=True)
+        return
+    await callback.answer('پیش‌بینی شما ثبت شد.')
+
+
+@auth_required
+@error_handler
+async def football_score(message: types.Message, db_user, db: AsyncSession):
+    from app.services.football_predictions import save_prediction
+    if not settings.FOOTBALL_PREDICTIONS_ENABLED:
+        return
+    try:
+        _, match_id, score = (message.text or '').split()
+        if '-' not in score:
+            raise ValueError()
+        prediction = await save_prediction(db, int(match_id), db_user.id, score)
+        confirmed = prediction.exact_score
+        await db.commit()
+    except ValueError:
+        await db.rollback()
+        await message.answer('مسابقه و مهلت ثبت را بررسی کنید. نمونه: /score 1 2-1')
+        return
+    await message.answer(f'پیش‌بینی ثبت شد: {confirmed}')
+
+
 def register_handlers(dp: Dispatcher):
     """Register contest handlers."""
     dp.callback_query.register(show_contests_menu, F.data == 'contests_menu')
     dp.callback_query.register(play_contest, F.data.startswith('contest_play_'))
     dp.callback_query.register(handle_pick, F.data.startswith('contest_pick_'))
+    dp.callback_query.register(football_list, F.data == 'football_list')
+    dp.callback_query.register(football_pick, F.data.startswith('football_pick:'))
     dp.message.register(handle_text_answer, ContestStates.waiting_for_answer)
     dp.message.register(cmd_contests, Command('contests'))
+    dp.message.register(football_score, Command('score'))

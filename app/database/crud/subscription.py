@@ -1295,6 +1295,7 @@ async def extend_subscription(
     paid_traffic_reset: bool | None = None,
     commit: bool = True,
     provider_charge: bool = False,
+    deactivate_other_trials: bool = True,
 ) -> Subscription:
     """Продлевает подписку на указанное количество дней.
 
@@ -1529,7 +1530,7 @@ async def extend_subscription(
                 preserved_purchased=purchased,
             )
             _housekeeping_done = True
-    elif settings.RESET_TRAFFIC_ON_PAYMENT:
+    elif settings.RESET_TRAFFIC_ON_PAYMENT and reset_used_traffic is not False:
         subscription.traffic_used_gb = 0.0
         if subscription.tariff_id is None or was_expired:
             # Истекают только истёкшие пакеты, активные сохраняются.
@@ -1710,7 +1711,7 @@ async def extend_subscription(
             logger.warning('Failed to shift Lava next charge on extend', error=lava_err)
 
     # Kill other trial subscriptions if this extension converts trial to paid
-    if not subscription.is_trial and days > 0:
+    if deactivate_other_trials and not subscription.is_trial and days > 0:
         try:
             killed = await deactivate_user_trial_subscriptions(
                 db, subscription.user_id, exclude_subscription_id=subscription.id

@@ -4250,6 +4250,51 @@ class ContestAttempt(Base):
     user = relationship('User')
 
 
+class FootballMatch(Base):
+    __tablename__ = 'football_matches'
+    __table_args__ = (
+        CheckConstraint("status IN ('open', 'drawn', 'void')", name='ck_football_match_status'),
+        CheckConstraint("prize_type IN ('days', 'traffic', 'subscription')", name='ck_football_match_prize_type'),
+        CheckConstraint('prize_value > 0 AND max_winners > 0', name='ck_football_match_prize'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    home_team = Column(String(100), nullable=False)
+    away_team = Column(String(100), nullable=False)
+    prediction_mode = Column(String(12), nullable=False, server_default='outcome')
+    gift_tariff_id = Column(Integer, ForeignKey('tariffs.id', name='fk_football_gift_tariff'), nullable=True)
+    starts_at = Column(AwareDateTime(), nullable=False)
+    status = Column(String(16), nullable=False, default='open')
+    prize_type = Column(String(16), nullable=False)
+    prize_value = Column(Integer, nullable=False)
+    max_winners = Column(Integer, nullable=False)
+    home_goals = Column(Integer, nullable=True)
+    away_goals = Column(Integer, nullable=True)
+    created_at = Column(AwareDateTime(), nullable=False, server_default=func.now())
+
+
+class FootballPrediction(Base):
+    __tablename__ = 'football_predictions'
+    __table_args__ = (
+        UniqueConstraint('match_id', 'user_id', name='uq_football_prediction_user'),
+        CheckConstraint("choice IN ('home', 'draw', 'away')", name='ck_football_prediction_choice'),
+        CheckConstraint("reward_status IS NULL OR reward_status IN ('pending', 'applied', 'delivered')", name='ck_football_reward_status'),
+    )
+
+    id = Column(Integer, primary_key=True)
+    match_id = Column(Integer, ForeignKey('football_matches.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False)
+    choice = Column(String(8), nullable=False)
+    exact_score = Column(String(5), nullable=True)
+    is_winner = Column(Boolean, nullable=False, default=False, server_default='false')
+    reward_status = Column(String(16), nullable=True)
+    reward_subscription_id = Column(Integer, ForeignKey('subscriptions.id', name='fk_football_reward_subscription', ondelete='SET NULL'), nullable=True)
+    result_notified_at = Column(AwareDateTime(), nullable=True)
+    reward_notified_at = Column(AwareDateTime(), nullable=True)
+    created_at = Column(AwareDateTime(), nullable=False, server_default=func.now())
+    updated_at = Column(AwareDateTime(), nullable=False, server_default=func.now(), onupdate=func.now())
+
+
 class Squad(Base):
     __tablename__ = 'squads'
 
