@@ -49,7 +49,8 @@ def choose_winners(eligible_user_ids: Iterable[int], winner_count: int) -> list[
     return secrets.SystemRandom().sample(candidates, min(winner_count, len(candidates)))
 
 
-async def save_prediction(db, match_id: int, user_id: int, choice: str):
+async def save_prediction(db, match_id: int, user_id: int, choice: str, *, editing: bool | None = None,
+                          previous_choice: str | None = None):
     """Record an editable prediction while serializing with match settlement.
 
     The caller owns the transaction and must commit or roll it back.
@@ -69,7 +70,7 @@ async def save_prediction(db, match_id: int, user_id: int, choice: str):
         from datetime import UTC
 
         now = now.replace(tzinfo=UTC)
-    if match.status != 'open' or not can_predict(match.starts_at, now):
+    if match.status != 'open' or getattr(match, 'entries_closed', False) is True or not can_predict(match.starts_at, now):
         raise ValueError('Prediction is closed')
     score = None
     if getattr(match, 'prediction_mode', 'outcome') == 'exact':
@@ -86,6 +87,10 @@ async def save_prediction(db, match_id: int, user_id: int, choice: str):
             FootballPrediction.match_id == match_id, FootballPrediction.user_id == user_id
         )
     )
+    if editing is not None and editing != (prediction is not None):
+        raise ValueError('Reopen the match to create or edit the prediction')
+    if previous_choice is not None and (prediction.exact_score or prediction.choice) != previous_choice:
+        raise ValueError('Prediction changed since the edit began')
     if prediction is None:
         prediction = FootballPrediction(match_id=match_id, user_id=user_id, choice=outcome.value)
         db.add(prediction)

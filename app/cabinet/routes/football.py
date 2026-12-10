@@ -1,6 +1,9 @@
 """Authenticated football prediction API."""
 
 from datetime import UTC, datetime
+from functools import lru_cache
+import json
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -25,9 +28,36 @@ router = APIRouter(prefix='/football', tags=['Football predictions'], dependenci
 
 class PredictionRequest(BaseModel):
     choice: str = Field(max_length=5)
+    previous_choice: str | None = Field(default=None, max_length=5)
 
 
-class MatchCreateRequest(BaseModel):
+@lru_cache(maxsize=1)
+def club_catalog():
+    return json.loads((Path(__file__).parents[2] / 'services' / 'football_clubs.json').read_text(encoding='utf-8'))
+
+
+@router.get('/admin/clubs')
+async def available_clubs(admin: User = Depends(require_permission('settings:edit'))):
+    return club_catalog()
+
+
+class MatchPresentation(BaseModel):
+    title: str | None = Field(default=None, max_length=256)
+    home_badge: str | None = Field(default=None, max_length=256)
+    away_badge: str | None = Field(default=None, max_length=256)
+
+    @field_validator('home_badge', 'away_badge')
+    @classmethod
+    def valid_badge(cls, value):
+        if value is None or value in club_catalog()['paths']:
+            return value
+        import re
+        if re.fullmatch(r'flag:(?:[a-z]{2}|gb-(?:eng|sct|wls))', value):
+            return value
+        raise ValueError('Unknown team badge')
+
+
+class MatchCreateRequest(MatchPresentation):
     home_team: str = Field(min_length=1, max_length=100)
     away_team: str = Field(min_length=1, max_length=100)
     starts_at: datetime
@@ -91,6 +121,63 @@ async def create_match(
     match_id = match.id
     await db.commit()
     return {'id': match_id}
+
+
+@router.patch('/admin/matches/{match_id}')
+async def edit_match(match_id: int, body: MatchPresentation, admin: User = Depends(require_permission('settings:edit')),
+                     db: AsyncSession = Depends(get_cabinet_db)):
+    match = await db.scalar(select(FootballMatch).where(FootballMatch.id == match_id).with_for_update())
+    if match is None or match.status != 'open':
+        raise HTTPException(409, 'Match unavailable')
+    for key, value in body.model_dump(exclude_unset=True).items():
+        setattr(match, key, value)
+    await db.commit()
+    return {'status': 'open'}
+
+
+@router.put('/admin/matches/{match_id}')
+async def replace_match(match_id: int, body: MatchCreateRequest, admin: User = Depends(require_permission('settings:edit')),
+                        db: AsyncSession = Depends(get_cabinet_db)):
+    match = await db.scalar(select(FootballMatch).where(FootballMatch.id == match_id).with_for_update())
+    if match is None or match.status != 'open' or match.entries_closed or not can_predict(match.starts_at, datetime.now(UTC)):
+        raise HTTPException(409, 'Match unavailable')
+    if await db.scalar(select(FootballPrediction.id).where(FootballPrediction.match_id == match_id).limit(1)):
+        raise HTTPException(409, 'Match already has predictions')
+    if body.home_team.casefold() == body.away_team.casefold():
+        raise HTTPException(422, 'Teams must differ')
+    if body.gift_tariff_id is not None:
+        from app.database.models import Tariff
+        tariff = await db.get(Tariff, body.gift_tariff_id)
+        if tariff is None or tariff.is_daily:
+            raise HTTPException(422, 'Invalid gift tariff')
+    for key, value in body.model_dump().items():
+        setattr(match, key, value)
+    await db.commit()
+    return {'status': 'open'}
+
+
+@router.post('/admin/matches/{match_id}/close')
+async def close_entries(match_id: int, admin: User = Depends(require_permission('settings:edit')),
+                        db: AsyncSession = Depends(get_cabinet_db)):
+    match = await db.scalar(select(FootballMatch).where(FootballMatch.id == match_id).with_for_update())
+    if match is None or match.status != 'open':
+        raise HTTPException(409, 'Match unavailable')
+    match.entries_closed = True
+    await db.commit()
+    return {'entries_closed': True}
+
+
+@router.delete('/admin/matches/{match_id}')
+async def delete_match(match_id: int, admin: User = Depends(require_permission('settings:edit')),
+                       db: AsyncSession = Depends(get_cabinet_db)):
+    match = await db.scalar(select(FootballMatch).where(FootballMatch.id == match_id).with_for_update())
+    if match is None or match.status == 'drawn' or await db.scalar(
+        select(FootballPrediction.id).where(FootballPrediction.match_id == match_id).limit(1)
+    ):
+        raise HTTPException(409, 'Only unsettled matches without predictions can be deleted')
+    await db.delete(match)
+    await db.commit()
+    return {'deleted': True}
 
 
 @router.post('/admin/matches/{match_id}/void')
@@ -183,6 +270,8 @@ async def list_matches(
     return [
         {
             'id': match.id, 'home_team': match.home_team, 'away_team': match.away_team,
+            'title': match.title, 'home_badge': match.home_badge, 'away_badge': match.away_badge,
+            'entries_closed': match.entries_closed,
             'starts_at': match.starts_at, 'status': match.status, 'prize_type': match.prize_type,
             'prize_value': match.prize_value, 'max_winners': match.max_winners,
             'home_goals': match.home_goals, 'away_goals': match.away_goals,
@@ -190,7 +279,7 @@ async def list_matches(
             'choice': (prediction.exact_score or prediction.choice) if prediction else None,
             'is_winner': prediction.is_winner if prediction and match.status == 'drawn' else None,
             'reward_status': prediction.reward_status if prediction and prediction.is_winner else None,
-            'can_predict': match.status == 'open' and can_predict(match.starts_at, now),
+            'can_predict': match.status == 'open' and not match.entries_closed and can_predict(match.starts_at, now),
         }
         for match, prediction in rows
     ]
@@ -202,7 +291,8 @@ async def submit_prediction(
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     try:
-        prediction = await save_prediction(db, match_id, user.id, body.choice)
+        prediction = await save_prediction(db, match_id, user.id, body.choice,
+                                           editing=body.previous_choice is not None, previous_choice=body.previous_choice)
         choice = prediction.exact_score or prediction.choice
         await db.commit()
     except ValueError as exc:

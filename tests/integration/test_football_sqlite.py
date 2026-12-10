@@ -42,7 +42,22 @@ async def main():
         db.add(exact)
         await db.flush()
         await save_prediction(db, exact.id, 7, '2-1')
+        try:
+            await save_prediction(db, exact.id, 7, '0-0', editing=False)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('A second submission overwrote the registered score')
+        await save_prediction(db, exact.id, 7, '2-1', editing=True, previous_choice='2-1')
         await save_prediction(db, exact.id, 8, '3-1')
+        exact.entries_closed = True
+        await db.flush()
+        try:
+            await save_prediction(db, exact.id, 7, '0-0', editing=True)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('Manual closure allowed an edit')
         exact.starts_at = datetime.now(UTC)-timedelta(hours=2)
         await db.commit()
         await settle_match(db, exact.id, 2, 1)

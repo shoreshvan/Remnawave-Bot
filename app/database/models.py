@@ -4260,6 +4260,10 @@ class FootballMatch(Base):
 
     id = Column(Integer, primary_key=True)
     home_team = Column(String(100), nullable=False)
+    title = Column(String(256))
+    home_badge = Column(String(256))
+    away_badge = Column(String(256))
+    entries_closed = Column(Boolean, nullable=False, server_default=text('false'), default=False)
     away_team = Column(String(100), nullable=False)
     prediction_mode = Column(String(12), nullable=False, server_default='outcome')
     gift_tariff_id = Column(Integer, ForeignKey('tariffs.id', name='fk_football_gift_tariff'), nullable=True)
