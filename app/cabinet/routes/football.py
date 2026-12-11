@@ -26,6 +26,50 @@ def require_football_enabled():
 router = APIRouter(prefix='/football', tags=['Football predictions'], dependencies=[Depends(require_football_enabled)])
 
 
+class AnnouncementRequest(BaseModel):
+    destinations: set[Literal['channel', 'subscribers']] = Field(min_length=1)
+
+
+class AlertPreference(BaseModel):
+    enabled: bool
+
+
+@router.get('/alerts')
+async def read_alerts(user: User = Depends(get_current_cabinet_user)):
+    return {'enabled': user.football_alerts, 'available': user.telegram_id is not None}
+
+
+@router.put('/alerts')
+async def update_alerts(body: AlertPreference, user: User = Depends(get_current_cabinet_user),
+                        db: AsyncSession = Depends(get_cabinet_db)):
+    if user.telegram_id is None:
+        raise HTTPException(409, 'Telegram account required')
+    user.football_alerts = body.enabled
+    await db.commit()
+    return {'enabled': user.football_alerts}
+
+
+@router.get('/admin/matches/{match_id}/announcement')
+async def announcement_preview(match_id: int, admin: User = Depends(require_permission('settings:edit')),
+                               db: AsyncSession = Depends(get_cabinet_db)):
+    from app.services.football_announcements import preview
+    match = await db.get(FootballMatch, match_id)
+    if not match:
+        raise HTTPException(404, 'Match not found')
+    return await preview(db, match)
+
+
+@router.post('/admin/matches/{match_id}/announcement')
+async def announce(match_id: int, body: AnnouncementRequest, admin: User = Depends(require_permission('settings:edit')),
+                   db: AsyncSession = Depends(get_cabinet_db)):
+    from app.services.football_announcements import queue
+    try:
+        await queue(db, match_id, body.destinations)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {'queued': True}
+
+
 class PredictionRequest(BaseModel):
     choice: str = Field(max_length=5)
     previous_choice: str | None = Field(default=None, max_length=5)
@@ -171,11 +215,12 @@ async def close_entries(match_id: int, admin: User = Depends(require_permission(
 async def delete_match(match_id: int, admin: User = Depends(require_permission('settings:edit')),
                        db: AsyncSession = Depends(get_cabinet_db)):
     match = await db.scalar(select(FootballMatch).where(FootballMatch.id == match_id).with_for_update())
-    if match is None or match.status == 'drawn' or await db.scalar(
-        select(FootballPrediction.id).where(FootballPrediction.match_id == match_id).limit(1)
-    ):
-        raise HTTPException(409, 'Only unsettled matches without predictions can be deleted')
-    await db.delete(match)
+    if match is None:
+        raise HTTPException(404, 'Match not found')
+    if match.status == 'drawn':
+        raise HTTPException(409, 'Match already settled')
+    match.status = 'void'
+    match.archived = True
     await db.commit()
     return {'deleted': True}
 
@@ -263,6 +308,7 @@ async def list_matches(
         select(FootballMatch, FootballPrediction)
         .outerjoin(FootballPrediction, (FootballPrediction.match_id == FootballMatch.id) &
                    (FootballPrediction.user_id == user.id))
+        .where(FootballMatch.archived.is_(False))
         .order_by(FootballMatch.starts_at.desc(), FootballMatch.id.desc())
         .limit(100)
     )).all()
@@ -283,6 +329,19 @@ async def list_matches(
         }
         for match, prediction in rows
     ]
+
+
+@router.delete('/matches/{match_id}/prediction')
+async def withdraw(match_id: int, user: User = Depends(get_current_cabinet_user),
+                   db: AsyncSession = Depends(get_cabinet_db)):
+    from app.services.football_predictions import withdraw_prediction
+    try:
+        await withdraw_prediction(db, match_id, user.id)
+        await db.commit()
+    except ValueError as exc:
+        await db.rollback()
+        raise HTTPException(409, str(exc)) from exc
+    return {'withdrawn': True}
 
 
 @router.put('/matches/{match_id}/prediction')

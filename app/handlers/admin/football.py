@@ -73,12 +73,44 @@ async def create_match(message: types.Message, db: AsyncSession):
     match_id = match.id
     await db.commit()
     await message.answer(f'مسابقه با شناسهٔ <code>{match_id}</code> ثبت شد.')
+    await show_announcement_preview(message, match)
+
+
+async def show_announcement_preview(message, match):
+    from app.config import settings
+    from app.services.football_announcements import announcement_text
+    options = [('اعلان برای اعضای داوطلب', 'subscribers')]
+    if settings.FOOTBALL_ANNOUNCEMENT_CHANNEL:
+        options += [('اعلان در کانال', 'channel'), ('اعلان در هر دو', 'both')]
+    buttons = [[types.InlineKeyboardButton(text=label, callback_data=f'fannounce:{match.id}:{dest}')]
+               for label, dest in options]
+    await message.answer('پیش‌نمایش اعلان\n\n' + announcement_text(match), parse_mode=None,
+                         reply_markup=types.InlineKeyboardMarkup(inline_keyboard=buttons))
+
+
+@admin_required
+@error_handler
+async def announce_match(callback: types.CallbackQuery, db: AsyncSession):
+    from app.config import settings
+    from app.services.football_announcements import queue
+    if not settings.FOOTBALL_PREDICTIONS_ENABLED:
+        await callback.answer('فوتبال غیرفعال است.')
+        return
+    _, match_id, dest = callback.data.split(':')
+    if dest not in ('both', 'subscribers', 'channel'):
+        return
+    try:
+        await queue(db, int(match_id), {'channel','subscribers'} if dest=='both' else {dest})
+    except ValueError as exc:
+        await callback.answer(str(exc), show_alert=True)
+        return
+    await callback.answer('درخواست اعلام ثبت شد.', show_alert=True)
 
 
 @admin_required
 @error_handler
 async def list_matches(message: types.Message, db: AsyncSession):
-    matches = (await db.scalars(select(FootballMatch).order_by(FootballMatch.id.desc()).limit(15))).all()
+    matches = (await db.scalars(select(FootballMatch).where(FootballMatch.archived.is_(False)).order_by(FootballMatch.id.desc()).limit(15))).all()
     lines = ['⚽ <b>مسابقه‌ها</b>']
     for match in matches:
         teams = f'{html.escape(match.home_team)} - {html.escape(match.away_team)}'
@@ -122,6 +154,7 @@ async def void(message: types.Message, db: AsyncSession):
 
 
 def register_handlers(dp: Dispatcher):
+    dp.callback_query.register(announce_match, F.data.startswith('fannounce:'))
     dp.callback_query.register(football_help, F.data == 'admin_football')
     dp.message.register(create_match, Command('football_create'))
     dp.message.register(list_matches, Command('football_matches'))

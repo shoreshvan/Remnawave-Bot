@@ -2883,6 +2883,7 @@ class PartnerStatus(Enum):
 
 class User(Base):
     __tablename__ = 'users'
+    football_alerts = Column(Boolean, nullable=False, default=False, server_default=text('false'))
 
     id = Column(Integer, primary_key=True, index=True)
     telegram_id = Column(BigInteger, unique=True, index=True, nullable=True)  # Nullable для email-only пользователей
@@ -4252,6 +4253,9 @@ class ContestAttempt(Base):
 
 class FootballMatch(Base):
     __tablename__ = 'football_matches'
+    archived = Column(Boolean, nullable=False, default=False, server_default=text('false'))
+    channel_requested = Column(Boolean, nullable=False, default=False, server_default=text('false'))
+    subscribers_requested = Column(Boolean, nullable=False, default=False, server_default=text('false'))
     __table_args__ = (
         CheckConstraint("status IN ('open', 'drawn', 'void')", name='ck_football_match_status'),
         CheckConstraint("prize_type IN ('days', 'traffic', 'subscription')", name='ck_football_match_prize_type'),
@@ -4275,6 +4279,15 @@ class FootballMatch(Base):
     home_goals = Column(Integer, nullable=True)
     away_goals = Column(Integer, nullable=True)
     created_at = Column(AwareDateTime(), nullable=False, server_default=func.now())
+
+
+class FootballAnnouncement(Base):
+    __tablename__ = 'football_announcements'
+    match_id = Column(Integer, ForeignKey('football_matches.id', ondelete='CASCADE'), primary_key=True)
+    destination = Column(String(16), primary_key=True)
+    chat_id = Column(String(128), primary_key=True)
+    status = Column(String(16), nullable=False, index=True, default='queued')
+    message_id = Column(BigInteger)
 
 
 class FootballPrediction(Base):

@@ -49,12 +49,7 @@ def choose_winners(eligible_user_ids: Iterable[int], winner_count: int) -> list[
     return secrets.SystemRandom().sample(candidates, min(winner_count, len(candidates)))
 
 
-async def save_prediction(db, match_id: int, user_id: int, choice: str, *, editing: bool | None = None,
-                          previous_choice: str | None = None):
-    """Record an editable prediction while serializing with match settlement.
-
-    The caller owns the transaction and must commit or roll it back.
-    """
+async def lock_open_match(db, match_id: int):
     from sqlalchemy import func, select
 
     from app.database.models import FootballMatch, FootballPrediction
@@ -72,6 +67,24 @@ async def save_prediction(db, match_id: int, user_id: int, choice: str, *, editi
         now = now.replace(tzinfo=UTC)
     if match.status != 'open' or getattr(match, 'entries_closed', False) is True or not can_predict(match.starts_at, now):
         raise ValueError('Prediction is closed')
+    return match
+
+
+async def withdraw_prediction(db, match_id: int, user_id: int):
+    from sqlalchemy import delete
+    from app.database.models import FootballPrediction
+
+    await lock_open_match(db, match_id)
+    await db.execute(delete(FootballPrediction).where(
+        FootballPrediction.match_id == match_id, FootballPrediction.user_id == user_id))
+
+
+async def save_prediction(db, match_id: int, user_id: int, choice: str, *, editing: bool | None = None,
+                          previous_choice: str | None = None):
+    from sqlalchemy import select
+    from app.database.models import FootballPrediction
+
+    match = await lock_open_match(db, match_id)
     score = None
     if getattr(match, 'prediction_mode', 'outcome') == 'exact':
         import re

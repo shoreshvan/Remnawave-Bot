@@ -192,14 +192,25 @@ def create_unified_app(
 
         async def _start_football_rewards() -> None:
             app.state.football_reward_task = asyncio.create_task(_football_reward_loop())
+            app.state.football_announcement_task = asyncio.create_task(_football_announcement_loop())
+
+        async def _football_announcement_loop() -> None:
+            from app.database.database import AsyncSessionLocal
+            from app.services.football_announcements import deliver_batch
+            while True:
+                delay = 2
+                try:
+                    delay = await deliver_batch(AsyncSessionLocal, bot) or delay
+                except Exception:
+                    logger.exception('Football announcement delivery failed')
+                    delay = 30
+                await asyncio.sleep(delay)
 
         async def _stop_football_rewards() -> None:
-            task = app.state.football_reward_task
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
+            tasks = [app.state.football_reward_task, app.state.football_announcement_task]
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
         startup_handlers.append(_start_football_rewards)
         shutdown_handlers.append(_stop_football_rewards)

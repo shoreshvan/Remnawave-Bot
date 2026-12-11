@@ -175,6 +175,7 @@ class ContestsCountResponse(BaseModel):
     """Count of available contests."""
 
     count: int
+    football_enabled: bool = False
 
 
 @router.get('/count', response_model=ContestsCountResponse)
@@ -183,10 +184,17 @@ async def get_contests_count(
     db: AsyncSession = Depends(get_cabinet_db),
 ):
     """Get count of contests available for the user."""
+    football_count = 0
+    if settings.FOOTBALL_PREDICTIONS_ENABLED:
+        from sqlalchemy import func, select
+        from app.database.models import FootballMatch
+        football_count = await db.scalar(select(func.count(FootballMatch.id)).where(
+            FootballMatch.status == 'open', FootballMatch.archived.is_(False), FootballMatch.entries_closed.is_(False),
+            FootballMatch.starts_at > datetime.now(UTC) + timedelta(minutes=5)))
     subscription = await _resolve_subscription_for_prize(db, user.id)
 
     if not _user_allowed(subscription):
-        return ContestsCountResponse(count=0)
+        return ContestsCountResponse(count=football_count, football_enabled=settings.FOOTBALL_PREDICTIONS_ENABLED)
 
     active_rounds = await get_active_rounds(db)
 
@@ -206,7 +214,7 @@ async def get_contests_count(
         if not attempt:
             count += 1
 
-    return ContestsCountResponse(count=count)
+    return ContestsCountResponse(count=count + football_count, football_enabled=settings.FOOTBALL_PREDICTIONS_ENABLED)
 
 
 @router.get('', response_model=list[ContestInfo])
@@ -218,6 +226,8 @@ async def get_contests(
     subscription = await _resolve_subscription_for_prize(db, user.id)
 
     if not _user_allowed(subscription):
+        if settings.FOOTBALL_PREDICTIONS_ENABLED:
+            return []
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=get_texts(user.language or 'fa').t(

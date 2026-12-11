@@ -11,7 +11,9 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy import select
 from app.database.models import FootballMatch, FootballPrediction
-from app.services.football_predictions import save_prediction, settle_match
+from app.services.football_predictions import save_prediction, settle_match, withdraw_prediction
+from app.cabinet.routes.football import delete_match, list_matches
+from types import SimpleNamespace
 
 async def main():
     engine = create_async_engine('sqlite+aiosqlite:///:memory:')
@@ -50,6 +52,10 @@ async def main():
             raise AssertionError('A second submission overwrote the registered score')
         await save_prediction(db, exact.id, 7, '2-1', editing=True, previous_choice='2-1')
         await save_prediction(db, exact.id, 8, '3-1')
+        await withdraw_prediction(db, exact.id, 8)
+        assert await db.scalar(select(FootballPrediction.id).where(
+            FootballPrediction.match_id == exact.id, FootballPrediction.user_id == 8)) is None
+        await save_prediction(db, exact.id, 8, '3-1', editing=False)
         exact.entries_closed = True
         await db.flush()
         try:
@@ -65,9 +71,20 @@ async def main():
         winners = (await db.scalars(select(FootballPrediction.user_id).where(
             FootballPrediction.match_id == exact.id, FootballPrediction.is_winner))).all()
         assert winners == [7]
+        removed = FootballMatch(home_team='E', away_team='F', starts_at=datetime.now(UTC)+timedelta(hours=1),
+                                status='open', prize_type='days', prize_value=1, max_winners=1)
+        db.add(removed)
+        await db.flush()
+        await save_prediction(db, removed.id, 8, 'draw')
+        viewer = SimpleNamespace(id=8)
+        assert removed.id in [m['id'] for m in await list_matches(viewer, db)]
+        await delete_match(removed.id, viewer, db)
+        assert removed.status == 'void' and removed.archived
+        assert removed.id not in [m['id'] for m in await list_matches(viewer, db)]
+        assert await db.scalar(select(FootballPrediction.id).where(FootballPrediction.match_id == removed.id))
     await engine.dispose()
 
 asyncio.run(main())
 '''
-    result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=30)
+    result = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, encoding='utf-8', timeout=60)
     assert result.returncode == 0, result.stderr

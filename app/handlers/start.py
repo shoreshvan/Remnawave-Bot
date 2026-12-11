@@ -591,6 +591,15 @@ async def _delete_message_later(bot, chat_id: int, message_id: int, delay: int =
         logger.debug('Не удалось удалить эфемерное сообщение', message_id=message_id, error=str(error))
 
 
+async def _open_pending_football(db, state, user, answer):
+    match_id = (await state.get_data()).get('pending_football_match')
+    if match_id and settings.FOOTBALL_PREDICTIONS_ENABLED:
+        from app.handlers.contests import football_view
+        content, keyboard = await football_view(user, db, match_id)
+        await answer(content, reply_markup=keyboard)
+        await state.update_data(pending_football_match=None)
+
+
 async def _activate_pending_trial(
     db: AsyncSession,
     state: FSMContext,
@@ -1414,6 +1423,16 @@ async def cmd_start(message: types.Message, state: FSMContext, db: AsyncSession,
     # Handle contests deep link: /start contests — the channel announcement's
     # "🎲 Играть" button opens the bot here (a callback button can't open a
     # private chat / show a personal menu from a channel post).
+    if start_parameter and start_parameter.startswith('football_') and settings.FOOTBALL_PREDICTIONS_ENABLED:
+        match_arg = start_parameter.removeprefix('football_')
+        if match_arg.isascii() and match_arg.isdigit() and 0 < int(match_arg) <= 2147483647:
+            await state.update_data(pending_football_match=int(match_arg))
+            user = db_user or await get_user_by_telegram_id(db, message.from_user.id)
+            if user and user.status == 'active':
+                await _open_pending_football(db, state, user, message.answer)
+                return
+            start_parameter = None
+
     if start_parameter == 'contests':
         user = db_user or await get_user_by_telegram_id(db, message.from_user.id)
         if user and user.status != UserStatus.DELETED.value:
@@ -2581,6 +2600,7 @@ async def complete_registration_from_callback(callback: types.CallbackQuery, sta
     # Auto-activate pending gift/coupon for newly registered user (before state.clear() wipes the tokens)
     await _activate_pending_gift_after_registration(db, state, user, callback.message.answer)
     await _redeem_pending_coupon(db, state, user, callback.message.answer)
+    await _open_pending_football(db, state, user, callback.message.answer)
     await _persist_pending_subid_after_registration(db, state, user)
     # Gift/coupon may have just created a subscription — reload it, otherwise the
     # stale empty list below offers the trial on top of the granted subscription
@@ -2967,6 +2987,7 @@ async def complete_registration(message: types.Message, state: FSMContext, db: A
     # Auto-activate pending gift/coupon for newly registered user (before state.clear() wipes the tokens)
     await _activate_pending_gift_after_registration(db, state, user, message.answer)
     await _redeem_pending_coupon(db, state, user, message.answer)
+    await _open_pending_football(db, state, user, message.answer)
     await _persist_pending_subid_after_registration(db, state, user)
     # Gift/coupon may have just created a subscription — reload it, otherwise the
     # stale empty list below offers the trial on top of the granted subscription

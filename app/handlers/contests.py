@@ -398,18 +398,26 @@ async def handle_text_answer(message: types.Message, state: FSMContext, db_user,
 @auth_required
 @error_handler
 async def football_list(callback: types.CallbackQuery, db_user, db: AsyncSession):
+    if not settings.FOOTBALL_PREDICTIONS_ENABLED:
+        await callback.answer('بازی غیرفعال است.', show_alert=True)
+        return
+    content, keyboard = await football_view(db_user, db)
+    await callback.message.edit_text(content, reply_markup=keyboard)
+    await callback.answer()
+
+
+async def football_view(db_user, db, match_id=None):
     from sqlalchemy import select
 
     from app.database.models import FootballMatch, FootballPrediction
     from app.services.football_predictions import can_predict
 
-    if not settings.FOOTBALL_PREDICTIONS_ENABLED:
-        await callback.answer('بازی غیرفعال است.', show_alert=True)
-        return
-    rows = (await db.execute(
-        select(FootballMatch, FootballPrediction)
-        .outerjoin(FootballPrediction, (FootballPrediction.match_id == FootballMatch.id) &
-                   (FootballPrediction.user_id == db_user.id))
+    query = select(FootballMatch, FootballPrediction).outerjoin(
+        FootballPrediction, (FootballPrediction.match_id == FootballMatch.id) &
+        (FootballPrediction.user_id == db_user.id))
+    if match_id is not None:
+        query = query.where(FootballMatch.id == match_id)
+    rows = (await db.execute(query.where(FootballMatch.archived.is_(False))
         .order_by(FootballMatch.starts_at.desc()).limit(10)
     )).all()
     lines = ['⚽ <b>پیش‌بینی فوتبال</b>']
@@ -438,6 +446,7 @@ async def football_list(callback: types.CallbackQuery, db_user, db: AsyncSession
         if match.status == 'open' and not match.entries_closed and can_predict(match.starts_at, now):
             if prediction:
                 keyboard.append([types.InlineKeyboardButton(text=f'✏️ ویرایش پیش‌بینی {match.id}', callback_data=f'football_edit:{match.id}')])
+                keyboard.append([types.InlineKeyboardButton(text=f'انصراف از مسابقه {match.id}', callback_data=f'football_leave:{match.id}')])
                 continue
             if match.prediction_mode == 'exact':
                 lines.append(f'برای ثبت یا ویرایش، اول گل میزبان و بعد گل مهمان را بفرستید: <code>/score {match.id} 2-1</code>')
@@ -449,8 +458,51 @@ async def football_list(callback: types.CallbackQuery, db_user, db: AsyncSession
             ])
     if not rows:
         lines.append('\nمسابقه‌ای ثبت نشده است.')
+    keyboard.append([types.InlineKeyboardButton(
+        text='🔕 خاموش کردن اعلان مسابقه‌ها' if db_user.football_alerts else '🔔 اطلاع از مسابقه‌های جدید',
+        callback_data=f'football_alert:{int(not db_user.football_alerts)}:{match_id or 0}')])
     keyboard.append([types.InlineKeyboardButton(text='بازگشت', callback_data='contests_menu')])
-    await callback.message.edit_text('\n'.join(lines), reply_markup=types.InlineKeyboardMarkup(inline_keyboard=keyboard))
+    return '\n'.join(lines), types.InlineKeyboardMarkup(inline_keyboard=keyboard)
+
+
+@auth_required
+@error_handler
+async def football_leave(callback: types.CallbackQuery, db_user, db: AsyncSession):
+    from app.services.football_predictions import withdraw_prediction
+    if not settings.FOOTBALL_PREDICTIONS_ENABLED:
+        await callback.answer('مسابقات غیرفعال است.')
+        return
+    action, raw_id = callback.data.split(':')
+    match_id = int(raw_id)
+    if action == 'football_leave':
+        keyboard = types.InlineKeyboardMarkup(inline_keyboard=[[
+            types.InlineKeyboardButton(text='تأیید انصراف', callback_data=f'football_withdraw:{match_id}'),
+            types.InlineKeyboardButton(text='بازگشت', callback_data='football_list')]])
+        await callback.message.edit_text(f'پیش‌بینی شما برای مسابقهٔ {match_id} حذف شود؟', reply_markup=keyboard)
+    else:
+        try:
+            await withdraw_prediction(db, match_id, db_user.id)
+            await db.commit()
+        except ValueError:
+            await db.rollback()
+            await callback.answer('مهلت انصراف بسته شده است.', show_alert=True)
+            return
+        content, keyboard = await football_view(db_user, db, match_id)
+        await callback.message.edit_text(content, reply_markup=keyboard)
+    await callback.answer()
+
+
+@auth_required
+@error_handler
+async def football_alert(callback: types.CallbackQuery, db_user, db: AsyncSession):
+    if not settings.FOOTBALL_PREDICTIONS_ENABLED:
+        await callback.answer('بازی غیرفعال است.')
+        return
+    _, enabled, match = callback.data.split(':')
+    db_user.football_alerts = enabled == '1'
+    await db.commit()
+    content, keyboard = await football_view(db_user, db, int(match) or None)
+    await callback.message.edit_text(content, reply_markup=keyboard)
     await callback.answer()
 
 
@@ -523,6 +575,8 @@ def register_handlers(dp: Dispatcher):
     dp.callback_query.register(play_contest, F.data.startswith('contest_play_'))
     dp.callback_query.register(handle_pick, F.data.startswith('contest_pick_'))
     dp.callback_query.register(football_list, F.data == 'football_list')
+    dp.callback_query.register(football_leave, F.data.startswith('football_leave:') | F.data.startswith('football_withdraw:'))
+    dp.callback_query.register(football_alert, F.data.startswith('football_alert:'))
     dp.callback_query.register(football_pick, F.data.startswith('football_pick:'))
     dp.callback_query.register(football_pick, F.data.startswith('football_update:'))
     dp.callback_query.register(football_edit, F.data.startswith('football_edit:'))
