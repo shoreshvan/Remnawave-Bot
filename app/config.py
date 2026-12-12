@@ -2628,6 +2628,12 @@ class Settings(BaseSettings):
             return cabinet_link
         return self.get_bot_referral_link(referral_code, bot_username)
 
+    def get_football_match_url(self, match_id: int) -> str:
+        cabinet = self._normalized_cabinet_url()
+        if not cabinet or not cabinet.startswith('https://'):
+            raise ValueError('آدرس HTTPS کابینت را در CABINET_URL تنظیم کنید.')
+        return f'{cabinet}/contests/football/{match_id}'
+
     def get_bot_referral_link(self, referral_code: str, bot_username: str | None = None) -> str:
         """Always return the Telegram bot deep link for a referral code."""
         safe_code = self._encode_referral_code(referral_code)

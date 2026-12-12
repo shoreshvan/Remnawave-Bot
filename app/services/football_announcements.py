@@ -31,6 +31,7 @@ async def queue(db, match_id, destinations):
     match = await db.scalar(select(FootballMatch).where(FootballMatch.id == match_id).with_for_update())
     if not match or match.status != 'open' or match.entries_closed or not can_predict(match.starts_at, datetime.now(UTC)):
         raise ValueError('مهلت اعلام این مسابقه بسته است.')
+    settings.get_football_match_url(match.id)
     if 'channel' in destinations and not match.channel_requested:
         if not settings.FOOTBALL_ANNOUNCEMENT_CHANNEL:
             raise ValueError('کانال اطلاع‌رسانی فوتبال تنظیم نشده است.')
@@ -76,9 +77,8 @@ async def deliver_batch(factory, bot):
                 row.status = 'skipped'
                 await db.commit()
                 continue
-            username = settings.get_bot_username() or (await bot.get_me()).username
             button = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='⚽ شرکت در پیش‌بینی',
-                url=f'https://t.me/{username}?start=football_{match.id}')]])
+                url=settings.get_football_match_url(match.id))]])
             message, chat = announcement_text(match), row.chat_id
             row.status = 'sending'
             await db.commit()

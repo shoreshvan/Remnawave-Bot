@@ -77,6 +77,7 @@ async def main():
         await db.flush()
         await save_prediction(db, removed.id, 8, 'draw')
         viewer = SimpleNamespace(id=8)
+        assert [m['id'] for m in await list_matches(viewer, db, match_id=removed.id)] == [removed.id]
         assert removed.id in [m['id'] for m in await list_matches(viewer, db)]
         await delete_match(removed.id, viewer, db)
         assert removed.status == 'void' and removed.archived

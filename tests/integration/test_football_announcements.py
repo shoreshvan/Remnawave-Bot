@@ -20,7 +20,7 @@ def test_selected_destinations_opt_out_deep_link_and_cancellation():
 
 async def exercise():
     settings.FOOTBALL_ANNOUNCEMENT_CHANNEL = '@test_channel'
-    settings.BOT_USERNAME = 'example_bot'
+    settings.CABINET_URL = 'https://cabinet.test/'
     engine = create_async_engine('sqlite+aiosqlite://')
     try:
         async with engine.begin() as conn:
@@ -43,7 +43,7 @@ async def exercise():
         await deliver_batch(factory, bot)
         assert [call.args[0] for call in bot.send_message.await_args_list] == ['@test_channel','1']
         button = bot.send_message.await_args.kwargs['reply_markup'].inline_keyboard[0][0]
-        assert button.url == f'https://t.me/example_bot?start=football_{match.id}'
+        assert button.url == f'https://cabinet.test/contests/football/{match.id}'
         async with factory() as db:
             saved = await db.get(FootballMatch, match.id)
             assert (await preview(db, saved))['counts'] == {'channel_sent':1, 'subscribers_sent':1, 'subscribers_skipped':1}

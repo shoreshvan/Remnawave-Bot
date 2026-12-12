@@ -302,16 +302,20 @@ async def sync_prize(prediction_id: int, admin: User = Depends(require_permissio
 
 @router.get('/matches')
 async def list_matches(
-    user: User = Depends(get_current_cabinet_user), db: AsyncSession = Depends(get_cabinet_db)
+    user: User = Depends(get_current_cabinet_user), db: AsyncSession = Depends(get_cabinet_db),
+    match_id: int | None = None,
 ):
-    rows = (await db.execute(
+    query = (
         select(FootballMatch, FootballPrediction)
         .outerjoin(FootballPrediction, (FootballPrediction.match_id == FootballMatch.id) &
                    (FootballPrediction.user_id == user.id))
         .where(FootballMatch.archived.is_(False))
         .order_by(FootballMatch.starts_at.desc(), FootballMatch.id.desc())
         .limit(100)
-    )).all()
+    )
+    if match_id is not None:
+        query = query.where(FootballMatch.id == match_id)
+    rows = (await db.execute(query)).all()
     now = datetime.now(UTC)
     return [
         {
