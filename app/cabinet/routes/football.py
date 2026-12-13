@@ -8,7 +8,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.cabinet.dependencies import get_cabinet_db, get_current_cabinet_user, require_permission
@@ -217,12 +217,11 @@ async def delete_match(match_id: int, admin: User = Depends(require_permission('
     match = await db.scalar(select(FootballMatch).where(FootballMatch.id == match_id).with_for_update())
     if match is None:
         raise HTTPException(404, 'Match not found')
-    if match.status == 'drawn':
-        raise HTTPException(409, 'Match already settled')
-    match.status = 'void'
+    if match.status == 'open':
+        match.status = 'void'
     match.archived = True
     await db.commit()
-    return {'deleted': True}
+    return {'archived': True, 'status': match.status}
 
 
 @router.post('/admin/matches/{match_id}/void')
@@ -233,6 +232,12 @@ async def void_match(
     match = await db.scalar(select(FootballMatch).where(FootballMatch.id == match_id).with_for_update())
     if match is None:
         raise HTTPException(status_code=404, detail='Match not found')
+    if match.status == 'drawn':
+        # Older cabinet builds use this endpoint for the completed-match
+        # archive action. Preserve the final score and winner records.
+        match.archived = True
+        await db.commit()
+        return {'status': 'drawn', 'archived': True}
     if match.status == 'void':
         return {'status': 'void'}
     if match.status != 'open':
@@ -316,12 +321,19 @@ async def list_matches(
     if match_id is not None:
         query = query.where(FootballMatch.id == match_id)
     rows = (await db.execute(query)).all()
+    participant_counts = dict((await db.execute(
+        select(FootballPrediction.match_id, func.count(FootballPrediction.id))
+        .where(FootballPrediction.match_id.in_([match.id for match, _ in rows]))
+        .group_by(FootballPrediction.match_id)
+    )).all()) if rows else {}
     now = datetime.now(UTC)
     return [
         {
             'id': match.id, 'home_team': match.home_team, 'away_team': match.away_team,
             'title': match.title, 'home_badge': match.home_badge, 'away_badge': match.away_badge,
             'entries_closed': match.entries_closed,
+            'archived': match.archived,
+            'participant_count': participant_counts.get(match.id, 0),
             'starts_at': match.starts_at, 'status': match.status, 'prize_type': match.prize_type,
             'prize_value': match.prize_value, 'max_winners': match.max_winners,
             'home_goals': match.home_goals, 'away_goals': match.away_goals,
@@ -333,6 +345,33 @@ async def list_matches(
         }
         for match, prediction in rows
     ]
+
+
+@router.get('/admin/matches/list')
+@router.get('/admin/matches')
+async def admin_matches(admin: User = Depends(require_permission('settings:edit')),
+                        db: AsyncSession = Depends(get_cabinet_db)):
+    matches = (await db.scalars(select(FootballMatch).order_by(
+        FootballMatch.starts_at.desc(), FootballMatch.id.desc()).limit(200))).all()
+    participant_counts = dict((await db.execute(
+        select(FootballPrediction.match_id, func.count(FootballPrediction.id))
+        .where(FootballPrediction.match_id.in_([match.id for match in matches]))
+        .group_by(FootballPrediction.match_id)
+    )).all()) if matches else {}
+    now = datetime.now(UTC)
+    return [{
+        'id': match.id, 'home_team': match.home_team, 'away_team': match.away_team,
+        'title': match.title, 'home_badge': match.home_badge, 'away_badge': match.away_badge,
+        'entries_closed': match.entries_closed, 'archived': match.archived,
+        'participant_count': participant_counts.get(match.id, 0),
+        'starts_at': match.starts_at, 'status': match.status, 'prize_type': match.prize_type,
+        'prize_value': match.prize_value, 'max_winners': match.max_winners,
+        'home_goals': match.home_goals, 'away_goals': match.away_goals,
+        'prediction_mode': match.prediction_mode, 'gift_tariff_id': match.gift_tariff_id,
+        'choice': None, 'is_winner': None, 'reward_status': None,
+        'can_predict': match.status == 'open' and not match.entries_closed and
+                       not match.archived and can_predict(match.starts_at, now),
+    } for match in matches]
 
 
 @router.delete('/matches/{match_id}/prediction')

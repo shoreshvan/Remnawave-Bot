@@ -6,7 +6,7 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from app.cabinet.routes.football import MatchCreateRequest, create_match, void_match
+from app.cabinet.routes.football import MatchCreateRequest, create_match, delete_match, void_match
 
 
 def match_data(**changes):
@@ -37,14 +37,15 @@ async def test_same_team_rejected():
 
 
 @pytest.mark.asyncio
-async def test_void_only_open_match():
-    match = SimpleNamespace(status='open')
+async def test_admin_can_archive_open_and_drawn_matches():
+    match = SimpleNamespace(status='open', archived=False)
     db = AsyncMock()
     db.scalar.return_value = match
     assert await void_match(1, SimpleNamespace(), db) == {'status': 'void'}
     assert match.status == 'void'
     db.commit.assert_awaited_once()
+    assert match.archived is False
     match.status = 'drawn'
-    with pytest.raises(HTTPException) as error:
-        await void_match(1, SimpleNamespace(), db)
-    assert error.value.status_code == 409
+    match.archived = False
+    assert await delete_match(1, SimpleNamespace(), db) == {'archived': True, 'status': 'drawn'}
+    assert match.status == 'drawn' and match.archived is True
