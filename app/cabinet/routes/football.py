@@ -281,18 +281,28 @@ async def record_result(
 
 @router.get('/admin/matches/{match_id}/rewards')
 async def list_rewards(
-    match_id: int, admin: User = Depends(require_permission('settings:read')),
+    match_id: int, admin: User = Depends(require_permission('settings:edit')),
     db: AsyncSession = Depends(get_cabinet_db),
 ):
-    predictions = (await db.scalars(
-        select(FootballPrediction).where(
+    rows = (await db.execute(
+        select(FootballPrediction, User)
+        .join(User, User.id == FootballPrediction.user_id)
+        .where(
             FootballPrediction.match_id == match_id, FootballPrediction.is_winner.is_(True)
         ).order_by(FootballPrediction.id)
     )).all()
     return [
-        {'prediction_id': p.id, 'user_id': p.user_id, 'reward_status': p.reward_status,
-         'subscription_id': p.reward_subscription_id}
-        for p in predictions
+        {
+            'prediction_id': prediction.id,
+            'user_id': prediction.user_id,
+            'display_name': user.full_name,
+            'username': user.username,
+            'telegram_id': user.telegram_id,
+            'choice': prediction.exact_score or prediction.choice,
+            'reward_status': prediction.reward_status,
+            'subscription_id': prediction.reward_subscription_id,
+        }
+        for prediction, user in rows
     ]
 
 
@@ -443,12 +453,21 @@ async def admin_matches(admin: User = Depends(require_permission('settings:edit'
         .where(FootballPrediction.match_id.in_([match.id for match in matches]))
         .group_by(FootballPrediction.match_id)
     )).all()) if matches else {}
+    winner_counts = dict((await db.execute(
+        select(FootballPrediction.match_id, func.count(FootballPrediction.id))
+        .where(
+            FootballPrediction.match_id.in_([match.id for match in matches]),
+            FootballPrediction.is_winner.is_(True),
+        )
+        .group_by(FootballPrediction.match_id)
+    )).all()) if matches else {}
     now = datetime.now(UTC)
     return [{
         'id': match.id, 'home_team': match.home_team, 'away_team': match.away_team,
         'title': match.title, 'home_badge': match.home_badge, 'away_badge': match.away_badge,
         'entries_closed': match.entries_closed, 'archived': match.archived,
         'participant_count': participant_counts.get(match.id, 0),
+        'winner_count': winner_counts.get(match.id, 0),
         'starts_at': match.starts_at, 'status': match.status, 'prize_type': match.prize_type,
         'prize_value': match.prize_value, 'max_winners': match.max_winners,
         'home_goals': match.home_goals, 'away_goals': match.away_goals,
@@ -508,11 +527,20 @@ async def admin_matches_page(
         .where(FootballPrediction.match_id.in_([match.id for match in matches]))
         .group_by(FootballPrediction.match_id)
     )).all()) if matches else {}
+    winner_counts = dict((await db.execute(
+        select(FootballPrediction.match_id, func.count(FootballPrediction.id))
+        .where(
+            FootballPrediction.match_id.in_([match.id for match in matches]),
+            FootballPrediction.is_winner.is_(True),
+        )
+        .group_by(FootballPrediction.match_id)
+    )).all()) if matches else {}
     items = [{
         'id': match.id, 'home_team': match.home_team, 'away_team': match.away_team,
         'title': match.title, 'home_badge': match.home_badge, 'away_badge': match.away_badge,
         'entries_closed': match.entries_closed, 'archived': match.archived,
         'participant_count': participant_counts.get(match.id, 0),
+        'winner_count': winner_counts.get(match.id, 0),
         'starts_at': match.starts_at, 'status': match.status, 'prize_type': match.prize_type,
         'prize_value': match.prize_value, 'max_winners': match.max_winners,
         'home_goals': match.home_goals, 'away_goals': match.away_goals,
