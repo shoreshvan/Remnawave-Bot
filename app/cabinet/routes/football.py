@@ -354,6 +354,14 @@ async def list_matches(
         .where(FootballPrediction.match_id.in_([match.id for match, _ in rows]))
         .group_by(FootballPrediction.match_id)
     )).all()) if rows else {}
+    winner_counts = dict((await db.execute(
+        select(FootballPrediction.match_id, func.count(FootballPrediction.id))
+        .where(
+            FootballPrediction.match_id.in_([match.id for match, _ in rows]),
+            FootballPrediction.is_winner.is_(True),
+        )
+        .group_by(FootballPrediction.match_id)
+    )).all()) if rows else {}
     now = datetime.now(UTC)
     return [
         {
@@ -362,6 +370,7 @@ async def list_matches(
             'entries_closed': match.entries_closed,
             'archived': match.archived,
             'participant_count': participant_counts.get(match.id, 0),
+            'winner_count': winner_counts.get(match.id, 0),
             'starts_at': match.starts_at, 'status': match.status, 'prize_type': match.prize_type,
             'prize_value': match.prize_value, 'max_winners': match.max_winners,
             'home_goals': match.home_goals, 'away_goals': match.away_goals,
@@ -411,6 +420,19 @@ async def list_matches_page(
     matches = (await db.scalars(
         select(FootballMatch).where(*conditions).order_by(*order).offset(offset).limit(limit)
     )).all()
+    participant_counts = dict((await db.execute(
+        select(FootballPrediction.match_id, func.count(FootballPrediction.id))
+        .where(FootballPrediction.match_id.in_([match.id for match in matches]))
+        .group_by(FootballPrediction.match_id)
+    )).all()) if matches else {}
+    winner_counts = dict((await db.execute(
+        select(FootballPrediction.match_id, func.count(FootballPrediction.id))
+        .where(
+            FootballPrediction.match_id.in_([match.id for match in matches]),
+            FootballPrediction.is_winner.is_(True),
+        )
+        .group_by(FootballPrediction.match_id)
+    )).all()) if matches else {}
     predictions = {}
     if matches:
         predictions = {
@@ -427,6 +449,8 @@ async def list_matches_page(
             'id': match.id, 'home_team': match.home_team, 'away_team': match.away_team,
             'title': match.title, 'home_badge': match.home_badge, 'away_badge': match.away_badge,
             'entries_closed': match.entries_closed, 'archived': match.archived,
+            'participant_count': participant_counts.get(match.id, 0),
+            'winner_count': winner_counts.get(match.id, 0),
             'starts_at': match.starts_at, 'status': match.status, 'prize_type': match.prize_type,
             'prize_value': match.prize_value, 'max_winners': match.max_winners,
             'home_goals': match.home_goals, 'away_goals': match.away_goals,
@@ -440,6 +464,34 @@ async def list_matches_page(
         'items': items, 'total': total, 'offset': offset, 'limit': limit,
         'has_more': offset + len(items) < total,
     }
+
+
+@router.get('/matches/{match_id}/winners')
+async def list_public_match_winners(
+    match_id: int,
+    user: User = Depends(get_current_cabinet_user),
+    db: AsyncSession = Depends(get_cabinet_db),
+):
+    match = await db.get(FootballMatch, match_id)
+    if match is None or match.archived:
+        raise HTTPException(status_code=404, detail='Match not found')
+    if match.status != 'drawn':
+        return {'items': [], 'total': 0}
+
+    rows = (await db.execute(
+        select(FootballPrediction.id, User.full_name)
+        .join(User, User.id == FootballPrediction.user_id)
+        .where(
+            FootballPrediction.match_id == match_id,
+            FootballPrediction.is_winner.is_(True),
+        )
+        .order_by(FootballPrediction.id)
+    )).all()
+    items = [
+        {'display_name': (full_name or '').strip() or 'کاربر برنده'}
+        for _, full_name in rows
+    ]
+    return {'items': items, 'total': len(items)}
 
 
 @router.get('/admin/matches/list')
