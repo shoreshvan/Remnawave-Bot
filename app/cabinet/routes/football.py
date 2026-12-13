@@ -1,14 +1,14 @@
 """Authenticated football prediction API."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 import json
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.cabinet.dependencies import get_cabinet_db, get_current_cabinet_user, require_permission
@@ -32,6 +32,10 @@ class AnnouncementRequest(BaseModel):
 
 class AlertPreference(BaseModel):
     enabled: bool
+
+
+class MatchVisibilityRequest(BaseModel):
+    visible: bool
 
 
 @router.get('/alerts')
@@ -224,6 +228,20 @@ async def delete_match(match_id: int, admin: User = Depends(require_permission('
     return {'archived': True, 'status': match.status}
 
 
+@router.patch('/admin/matches/{match_id}/visibility')
+async def set_match_visibility(
+    match_id: int, body: MatchVisibilityRequest,
+    admin: User = Depends(require_permission('settings:edit')),
+    db: AsyncSession = Depends(get_cabinet_db),
+):
+    match = await db.scalar(select(FootballMatch).where(FootballMatch.id == match_id).with_for_update())
+    if match is None:
+        raise HTTPException(status_code=404, detail='Match not found')
+    match.archived = not body.visible
+    await db.commit()
+    return {'visible': body.visible, 'archived': match.archived}
+
+
 @router.post('/admin/matches/{match_id}/void')
 async def void_match(
     match_id: int, admin: User = Depends(require_permission('settings:edit')),
@@ -347,6 +365,73 @@ async def list_matches(
     ]
 
 
+@router.get('/matches/page')
+async def list_matches_page(
+    user: User = Depends(get_current_cabinet_user), db: AsyncSession = Depends(get_cabinet_db),
+    section: Literal['available', 'closed'] = 'available',
+    q: str | None = Query(default=None, max_length=100),
+    offset: int = Query(default=0, ge=0), limit: int = Query(default=10, ge=1, le=50),
+):
+    now = datetime.now(UTC)
+    deadline = now + timedelta(minutes=5)
+    conditions = [FootballMatch.archived.is_(False)]
+    if section == 'available':
+        conditions.extend((
+            FootballMatch.status == 'open',
+            FootballMatch.entries_closed.is_(False),
+            FootballMatch.starts_at > deadline,
+        ))
+    else:
+        conditions.append(or_(
+            FootballMatch.status != 'open',
+            FootballMatch.entries_closed.is_(True),
+            FootballMatch.starts_at <= deadline,
+        ))
+    if q and q.strip():
+        term = f'%{q.strip()}%'
+        conditions.append(or_(
+            FootballMatch.title.ilike(term),
+            FootballMatch.home_team.ilike(term),
+            FootballMatch.away_team.ilike(term),
+        ))
+
+    total = await db.scalar(select(func.count(FootballMatch.id)).where(*conditions)) or 0
+    order = (FootballMatch.starts_at.asc(), FootballMatch.id.asc()) if section == 'available' else (
+        FootballMatch.starts_at.desc(), FootballMatch.id.desc())
+    matches = (await db.scalars(
+        select(FootballMatch).where(*conditions).order_by(*order).offset(offset).limit(limit)
+    )).all()
+    predictions = {}
+    if matches:
+        predictions = {
+            prediction.match_id: prediction
+            for prediction in (await db.scalars(select(FootballPrediction).where(
+                FootballPrediction.user_id == user.id,
+                FootballPrediction.match_id.in_([match.id for match in matches]),
+            ))).all()
+        }
+    items = []
+    for match in matches:
+        prediction = predictions.get(match.id)
+        items.append({
+            'id': match.id, 'home_team': match.home_team, 'away_team': match.away_team,
+            'title': match.title, 'home_badge': match.home_badge, 'away_badge': match.away_badge,
+            'entries_closed': match.entries_closed, 'archived': match.archived,
+            'starts_at': match.starts_at, 'status': match.status, 'prize_type': match.prize_type,
+            'prize_value': match.prize_value, 'max_winners': match.max_winners,
+            'home_goals': match.home_goals, 'away_goals': match.away_goals,
+            'prediction_mode': match.prediction_mode, 'gift_tariff_id': match.gift_tariff_id,
+            'choice': (prediction.exact_score or prediction.choice) if prediction else None,
+            'is_winner': prediction.is_winner if prediction and match.status == 'drawn' else None,
+            'reward_status': prediction.reward_status if prediction and prediction.is_winner else None,
+            'can_predict': match.status == 'open' and not match.entries_closed and can_predict(match.starts_at, now),
+        })
+    return {
+        'items': items, 'total': total, 'offset': offset, 'limit': limit,
+        'has_more': offset + len(items) < total,
+    }
+
+
 @router.get('/admin/matches/list')
 @router.get('/admin/matches')
 async def admin_matches(admin: User = Depends(require_permission('settings:edit')),
@@ -372,6 +457,74 @@ async def admin_matches(admin: User = Depends(require_permission('settings:edit'
         'can_predict': match.status == 'open' and not match.entries_closed and
                        not match.archived and can_predict(match.starts_at, now),
     } for match in matches]
+
+
+@router.get('/admin/matches/page')
+async def admin_matches_page(
+    admin: User = Depends(require_permission('settings:edit')),
+    db: AsyncSession = Depends(get_cabinet_db),
+    state: Literal['all', 'open', 'closed', 'drawn', 'void', 'archived'] = 'all',
+    q: str | None = Query(default=None, max_length=100),
+    offset: int = Query(default=0, ge=0), limit: int = Query(default=10, ge=1, le=50),
+):
+    now = datetime.now(UTC)
+    conditions = []
+    if state == 'open':
+        conditions.extend((
+            FootballMatch.status == 'open', FootballMatch.archived.is_(False),
+            FootballMatch.entries_closed.is_(False),
+            FootballMatch.starts_at > now + timedelta(minutes=5),
+        ))
+    elif state == 'closed':
+        conditions.extend((
+            FootballMatch.status == 'open', FootballMatch.archived.is_(False),
+            or_(
+                FootballMatch.entries_closed.is_(True),
+                FootballMatch.starts_at <= now + timedelta(minutes=5),
+            ),
+        ))
+    elif state == 'drawn':
+        conditions.extend((FootballMatch.status == 'drawn', FootballMatch.archived.is_(False)))
+    elif state == 'void':
+        conditions.extend((FootballMatch.status == 'void', FootballMatch.archived.is_(False)))
+    elif state == 'archived':
+        conditions.append(FootballMatch.archived.is_(True))
+    if q and q.strip():
+        term = f'%{q.strip()}%'
+        conditions.append(or_(
+            FootballMatch.title.ilike(term),
+            FootballMatch.home_team.ilike(term),
+            FootballMatch.away_team.ilike(term),
+        ))
+
+    total = await db.scalar(select(func.count(FootballMatch.id)).where(*conditions)) or 0
+    order = (FootballMatch.starts_at.asc(), FootballMatch.id.asc()) if state == 'open' else (
+        FootballMatch.starts_at.desc(), FootballMatch.id.desc())
+    matches = (await db.scalars(
+        select(FootballMatch).where(*conditions).order_by(*order).offset(offset).limit(limit)
+    )).all()
+    participant_counts = dict((await db.execute(
+        select(FootballPrediction.match_id, func.count(FootballPrediction.id))
+        .where(FootballPrediction.match_id.in_([match.id for match in matches]))
+        .group_by(FootballPrediction.match_id)
+    )).all()) if matches else {}
+    items = [{
+        'id': match.id, 'home_team': match.home_team, 'away_team': match.away_team,
+        'title': match.title, 'home_badge': match.home_badge, 'away_badge': match.away_badge,
+        'entries_closed': match.entries_closed, 'archived': match.archived,
+        'participant_count': participant_counts.get(match.id, 0),
+        'starts_at': match.starts_at, 'status': match.status, 'prize_type': match.prize_type,
+        'prize_value': match.prize_value, 'max_winners': match.max_winners,
+        'home_goals': match.home_goals, 'away_goals': match.away_goals,
+        'prediction_mode': match.prediction_mode, 'gift_tariff_id': match.gift_tariff_id,
+        'choice': None, 'is_winner': None, 'reward_status': None,
+        'can_predict': match.status == 'open' and not match.entries_closed and
+                       not match.archived and can_predict(match.starts_at, now),
+    } for match in matches]
+    return {
+        'items': items, 'total': total, 'offset': offset, 'limit': limit,
+        'has_more': offset + len(items) < total,
+    }
 
 
 @router.delete('/matches/{match_id}/prediction')
